@@ -899,7 +899,7 @@ function decide(s, m) {
   const foePanicking = foeVisible && (foe.panic || 0) > 0.3;
   const foeNearShatter = foeVisible && (foe.iceArmorHp || 0) > 0 && (foe.iceArmorHp || 0) <= 38;
   const weAdv = foePanicking || me.ultFire > 0.5 || myBuffCount >= 2 || myBuffCount > foeBuffCount + 0.4;
-  const foeUltDanger = !foePanicking && foe.ultFire > 0.4 && !(me.ultFire > 0.4);
+  const foeUltDanger = !foePanicking && ((foe.ultFire > 0.4 && !(me.ultFire > 0.4)) || (foe.ultStorm > 0.4 && myMastery !== "storm"));
   const foeAdv = !foePanicking && !foeAboutToPick && (foeUltDanger || foeBuffCount > myBuffCount + 0.4);
   const idealD = foeNearShatter ? max(195, P.idealDist) : foePanicking ? 110 : foeAboutToPick ? min(150, P.idealDist) : foeAdv ? P.idealDistDef : weAdv ? P.idealDistAdv : P.idealDist;
 
@@ -921,12 +921,16 @@ function decide(s, m) {
     return p;
   };
 
-  const blPen = (x, y) => {
+  const blPen = (x, y, dt) => {
     if (enemyBLs.length === 0) return 0;
     let p = 0;
+    const t = dt || 0.1;
     for (let i = 0; i < enemyBLs.length; i++) {
-      const d = hypot(x - enemyBLs[i].x, y - enemyBLs[i].y);
-      if (d < 118) p -= (118 - d) * (118 - d) * 0.9;
+      const bl = enemyBLs[i];
+      const bx = bl.x + (bl.vx || 0) * t;
+      const by = bl.y + (bl.vy || 0) * t;
+      const d = hypot(x - bx, y - by);
+      if (d < 128) p -= (128 - d) * (128 - d) * 1.15;
     }
     return p;
   };
@@ -971,7 +975,7 @@ function decide(s, m) {
       if (rv[0] < vRad) sc2 -= (vRad - rv[0]) * (vRad - rv[0]) * P.vHazWeight;
     }
 
-    sc2 += 0.4 * (zonePen(p2[0], p2[1], me.cd, hasDanger) + blPen(p2[0], p2[1]));
+    sc2 += 0.4 * (zonePen(p2[0], p2[1], me.cd, hasDanger) + blPen(p2[0], p2[1], 0.2));
     if (hypot(dx2, dy2) > 0.5 && hypot(p2[0] - p1[0], p2[1] - p1[1]) < 4.5) sc2 -= P.stuckPen;
     if (!hasIt1) {
       for (let i = 0; i < items.length; i++) {
@@ -1012,7 +1016,7 @@ function decide(s, m) {
       else if (r1[0] < hitR + 11.8) sc1 -= (hitR + 11.8 - r1[0]) * (hitR + 11.8 - r1[0]) * P.dodgeSoft * cautious;
     }
 
-    sc1 += zonePen(p1[0], p1[1], me.cd, hasDanger) + blPen(p1[0], p1[1]);
+    sc1 += zonePen(p1[0], p1[1], me.cd, hasDanger) + blPen(p1[0], p1[1], 0.1);
     const clr = min(p1[0] - 16, W - 16 - p1[0], p1[1] - 16, H - 16 - p1[1]);
     if (clr < 26) sc1 -= (26 - clr) * P.wallMarginPen;
 

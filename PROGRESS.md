@@ -5,13 +5,13 @@
 ## Terrain Edition (`vendor/ricochet-arena`, commit `a4f544d`)
 Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Elemental Ammo (3 stacks), Elemental Ults (5 stacks), dynamic expanding polygon zones, 200 HP, 65 HP Shield buffer, Ball Lightnings, Backstab (`1.95×` within `135px`), 4 new items (`medkit`/`haste`/`ricochet`/`vamp`), and 4 new official presets (`rush`, `sniper`, `phantom`, `guardian`).
 
-### Current Master (`bot.js` — `gen19_adaptive_ls`)
-- **Size**: `45.9 KiB` / `128 KiB` limit
+### Current Master (`bot.js` — `gen20_storm_counter`)
+- **Size**: `46.1 KiB` / `128 KiB` limit
 - **Determinism**: `4/4` bit-identical replays PASSED
-- **Speed**: `~1.22 ms` avg turn single-threaded (`~3.2–3.4 ms` under 24-core load, `max 160 ms` / `600 ms` limit)
-- **Upgrade over `gen18_ultfire_kite`**: Spawn-adaptive `lava` vs `storm` Mastery (`dStorm + 90 < dLava ? "storm" : "lava"`, never `ice`) + Storm Elemental Ammo Refill (`needRefill` when `ammo.lightning < 1.5s`, `ammoCd < 2s`, `shock < 3`) — **double-confirmed across 256 games (`150W-105L-1D`, 58.8%, +62 Elo, `31 WW` vs `8 LL`, `p < 0.0002`, 99.98% conf!)**.
+- **Speed**: `~1.22 ms` avg turn single-threaded (`~2.85 ms` under 24-core load, `max 149 ms` / `600 ms` limit)
+- **Upgrade over `gen19_adaptive_ls`**: Include enemy `ultStorm` in `foeUltDanger` + velocity-predicted Ball Lightning avoidance (`bl.x + bl.vx * dt`, `128px`, `1.15×`) — **double-confirmed across 686 games (`371W-315L-0D`, 54.1%, +28 Elo, `59 WW` vs `31 LL`, `p=0.0016`, 99.84% conf!)**.
 - **Pre-migration baseline (`gen15_beam2_nav08` on `a4f544d`)**: `22.9%` vs official presets (`rush` 5-25, `sniper` 9-21, `phantom` 6-24, `guardian` 7-22-1).
-- **Progression Benchmark (`gen19_adaptive_ls`, 100 games/opponent, 24 workers)**:
+- **Previous (`gen19_adaptive_ls`) Progression Benchmark (100 games/opponent, 24 workers)**:
 
 | Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
 |---|---|---|---|---|---|
@@ -59,6 +59,11 @@ Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Element
 | 2026-12-16 | `t5_safe_inlet_farm` | `gen18` | 268 | 131-136-1 | 49.1% | `[29,1,77,0,27]` | -2.98 | **REJECTED** | Polygon inlet sampling was neutral/slightly negative vs center nav |
 | 2026-12-16 | `t5_firebomb_aim_pure` | `gen18` | 480 | 250-229-1 | 52.2% | `[27,0,175,1,37]` | -1.74 | Positive (+15 Elo, 90.6%) | Pure offensive Fire Bomb `7.02px`/2×/no-mixup; saved for `gen19` re-test |
 | 2026-12-16 | **`t5_adaptive_ls_refill`** | `gen18` | 256 (2 runs) | **150-105-1** | **58.8%** | **`[8,1,88,0,31]`** | **+3.03/+2.99** | **PROMOTED (`gen19`)** | Spawn-adaptive `lava`/`storm` mastery + Storm elemental ammo refill (+62 Elo, 99.98% conf!) |
+| 2026-12-16 | `t6_adaptive_thresh_30` | `gen19` | 80 | 38-42-0 | 47.5% | `[2,0,38,0,0]` | -6.53 | **REJECTED** | Picking Storm too eagerly (`+30`) lost to `+90` Lava preference |
+| 2026-12-16 | `t6_adaptive_thresh_0` | `gen19` | 80 | 37-43-0 | 46.3% | `[3,0,37,0,0]` | -6.07 | **REJECTED** | Pure closest (`+0`) picked Storm too often |
+| 2026-12-16 | `t6_firebomb_aim_pure` | `gen19` | 164 | 80-84-0 | 48.8% | `[12,0,60,0,10]` | -2.99 | **REJECTED** | Neutral/negative on `gen19` |
+| 2026-12-16 | `t6_storm_ult_timing` | `gen19` | 84 | 38-46-0 | 45.2% | `[7,0,32,0,3]` | -3.03 | **REJECTED** | Holding Storm Ult past 460px delayed pressure |
+| 2026-12-16 | **`t6_ultstorm_kite_bl`** | `gen19` | 686 (2 runs) | **371-315-0** | **54.1%** | **`[31,0,253,0,59]`** | **+3.13** | **PROMOTED (`gen20`)** | Enemy `ultStorm` kite + velocity-predicted Ball Lightning avoidance (`59 WW` vs `31 LL`, `p=0.0016`, 99.84% conf!) |
 
 ---
 
