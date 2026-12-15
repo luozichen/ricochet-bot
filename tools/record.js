@@ -121,7 +121,7 @@ const payload = {
   seed,
   flipped,
   winner,
-  map: { paths: map.paths, zones: map.zones },
+  map: { seed: map.seed, seats: map.seats, paths: map.paths, walls: map.walls, zones: map.zones },
   frames,
   events,
 };
@@ -218,6 +218,10 @@ const html = `<!DOCTYPE html>
 
 <script>
 const sound = { play() {} };
+function randomStream(seed) {
+  let a = Math.imul(seed ^ (seed >>> 16), 0x9e3779b1) >>> 0;
+  return () => { a = (Math.imul(a, 1664525) + 1013904223) >>> 0; return a / 4294967296; };
+}
 ${iconsJs}
 ${drawJs}
 
