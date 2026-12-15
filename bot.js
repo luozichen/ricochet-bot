@@ -748,15 +748,18 @@ function decide(s, m) {
       const r3 = segDist(sg, p2[0], p2[1], v3x, v3y, 0.2, 0.3);
       if (r3[0] < 21.5 && me.shield <= r3[1] + 0.03) {
         sc -= 28000 * cautious;
+      } else if (r3[0] < 30 && me.shield <= r3[1] + 0.05) {
+        sc -= (30 - r3[0]) * (30 - r3[0]) * 4.5 * cautious;
       }
 
-      const r4 = segDist(sg, p3[0], p3[1], 0, 0, 0.3, 1.35);
-      if (r4[0] < 23 && r4[1] < 0.75 && me.shield <= r4[1] + 0.05) {
+      // Tight horizon: focus on real imminent threats (<0.85s) with sharper cone instead of giant 1.35s phantom cones!
+      const r4 = segDist(sg, p3[0], p3[1], 0, 0, 0.3, 0.85);
+      if (r4[0] < 23 && r4[1] < 0.72 && me.shield <= r4[1] + 0.05) {
         sc -= (5400 / (r4[1] + 0.1)) * cautious;
-      } else {
-        const sf = 24 + max(0, r4[1] - 0.3) * 55;
+      } else if (r4[1] < 0.85) {
+        const sf = 23 + max(0, r4[1] - 0.3) * 28;
         if (r4[0] < sf && me.shield <= r4[1] + 0.05) {
-          sc -= (((sf - r4[0]) * (sf - r4[0]) * 1.3) / (r4[1] + 0.18)) * cautious;
+          sc -= (((sf - r4[0]) * (sf - r4[0]) * 1.1) / (r4[1] + 0.18)) * cautious;
         }
       }
     }
