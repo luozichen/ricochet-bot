@@ -201,7 +201,7 @@ function decide(s, m) {
     m.side = me.x < W * 0.5 ? 1 : -1;
     m.prevItems = [];
     m.prevPicks = 0;
-    m.fvx = 0; m.fvy = 0;
+    m.fvx = 0; m.fvy = 0; m.foeTurn = 0;
     m.shotParity = 0;
     m.ghost = s.foe
       ? { ...s.foe, seenAt: s.t }
@@ -401,8 +401,16 @@ function decide(s, m) {
   // === Cloak Tracking & Foe State Estimation ===
   const foeVisible = !!s.foe;
   if (foeVisible) {
+    const prevVx = m.fvx, prevVy = m.fvy;
     m.fvx = 0.5 * m.fvx + 0.5 * s.foe.vx;
     m.fvy = 0.5 * m.fvy + 0.5 * s.foe.vy;
+    const sp1 = hypot(prevVx, prevVy), sp2 = hypot(s.foe.vx || 0, s.foe.vy || 0);
+    if (sp1 > 20 && sp2 > 20) {
+      const dot = clamp((prevVx * (s.foe.vx || 0) + prevVy * (s.foe.vy || 0)) / (sp1 * sp2), -1, 1);
+      m.foeTurn = 0.65 * m.foeTurn + 0.35 * (1 - dot) * 0.5;
+    } else {
+      m.foeTurn *= 0.85;
+    }
     m.ghost = { ...s.foe, seenAt: s.t };
   } else {
     const g = m.ghost;
@@ -895,14 +903,20 @@ function decide(s, m) {
         if (r1[0] < minMiss) minMiss = r1[0];
         if (foe.shield > r1[1] + 0.04) continue;
 
-        if (r1[0] < 19.6) {
-          let v = 1000 - r1[1] * 260 - sg[6] * 70 - r1[0] * 11;
-          if (r0[0] < 22) v += 95;
+        const rHalf = segDist(sg, foe.x, foe.y, evx * 0.5, evy * 0.5, sg[4], sg[5]);
+        const osc = clamp(m.foeTurn * 1.4, 0, 0.5);
+        const wFull = foeOnIce ? 0.36 : (0.56 - osc * 0.35);
+        const wHalf = 0.28 + osc * 0.22;
+        const wStat = 1.0 - wFull - wHalf;
+        const hv = (d, w) => d < 19.6 ? w * (1 - d * 0.015) : d < 27 ? w * 0.30 * (1 - (d - 19.6) / 7.4) : 0;
+        const hpBlend = hv(r1[0], wFull) + hv(rHalf[0], wHalf) + hv(r0[0], wStat);
+        if (hpBlend > 0.08) {
+          let v = hpBlend * 1060 - r1[1] * 255 - sg[6] * 70;
           if (foeOnIce) v += 95;
           if (foe.hp <= myDmg) v += 170;
           v *= hitProb;
           if (v > bestRaySc) bestRaySc = v;
-          break;
+          if (r1[0] < 19.6) break;
         } else if (r1[0] < 32 && r1[1] < 0.95) {
           let v = (280 - r1[0] * 6.5 - r1[1] * 80 - sg[6] * 45) * hitProb;
           if (v > bestRaySc) bestRaySc = v;

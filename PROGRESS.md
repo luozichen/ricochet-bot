@@ -2,21 +2,24 @@
 
 All tests run on Judy's exact unmodified engine (`vendor/ricochet-arena`, commit `17e897e`: corner spawns, 60s no-damage draw rule, 3-ring walls, distance-scaled 3–10s buffs).
 
-## Current Master (`bot.js` — `gen9_aim_mixup`)
-- **Size**: `35.5 KiB` / `128 KiB` limit
-- **Speed**: `~0.78–1.14 ms` avg turn (`< 59 ms` max / `600 ms` limit)
-- **Progression Benchmark (100 games each, seeds `6000–6049` × 2 sides)**:
+## Current Master (`bot.js` — `gen10_multi_hyp_aim`)
+- **Size**: `36.3 KiB` / `128 KiB` limit
+- **Speed**: `~0.76–1.18 ms` avg turn (`< 63 ms` max / `600 ms` limit)
+- **Progression Benchmark (100 games each, seeds `6000–6049` × 2 sides; Judy bots seeds `7000–7049` × 2 sides)**:
 
 | Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
 |---|---|---|---|---|---|
-| `neon` (Judy built-in) | 100W-0L-0D | **100.0%** | +99.7 | 17.4s | 0.80ms (54.9ms) |
-| `astra` (Judy built-in) | 98W-2L-0D | **98.0%** | +93.1 | 10.5s | 0.93ms (40.7ms) |
-| `example` (Judy built-in) | 100W-0L-0D | **100.0%** | +97.5 | 9.2s | 1.14ms (57.5ms) |
-| `bots/v1.js` (gen0) | 84W-5L-11D | **89.5%** | **+67.6** | 78.2s | 0.78ms (58.3ms) |
-| `bots/rusher.js` (gen1) | 72W-14L-14D | **79.0%** | +51.2 | 71.2s | 0.81ms (58.3ms) |
-| `bots/gen2_controller.js` | 64W-13L-23D | **75.5%** | +49.8 | 82.0s | 0.79ms (58.4ms) |
+| `neon` (Judy built-in) | 100W-0L-0D | **100.0%** | +99.6 | 16.6s | 1.01ms (58.6ms) |
+| `astra` (Judy built-in) | 99W-1L-0D | **99.0%** | +95.1 | 10.6s | 0.91ms (48.3ms) |
+| `example` (Judy built-in) | 100W-0L-0D | **100.0%** | +98.0 | 9.6s | 1.18ms (58.2ms) |
+| `bots/v1.js` (gen0) | 80W-4L-16D | **88.0%** | +67.5 | 66.2s | 0.79ms (58.5ms) |
+| `bots/rusher.js` (gen1) | 76W-4L-20D | **86.0%** | **+65.9** | 79.4s | 0.76ms (58.5ms) |
+| `bots/gen2_controller.js` | 71W-16L-13D | **77.5%** | +45.4 | 79.5s | 0.76ms (58.2ms) |
+| `judy/valkyrie.js` (Judy internal) | 74W-14L-12D | **80.0%** | — (+241 Elo) | — | 0.83ms (59.9ms) |
+| `judy/Shadow.js` (Judy internal) | 69W-30L-1D | **69.5%** | — (+143 Elo) | — | 0.90ms (62.2ms) |
 
 ### Previous Generations Progression (for comparison)
+- **`gen9_aim_mixup`**: `neon` 100.0% | `astra` 98.0% | `example` 100.0% | `v1` 89.5% | `rusher` 79.0% | `gen2_controller` 75.5% | `valkyrie` 80.5% | `Shadow` 71.5%
 - **`gen8_buff_deny`**: `neon` 100.0% | `astra` 98.0% | `example` 100.0% | `v1` 83.5% | `rusher` 83.0% | `gen2_controller` 77.5%
 - **`gen6_moving_rollout`**: `neon` 100.0% | `astra` 98.0% | `example` 99.0% | `v1` 83.0% | `rusher` 78.5% | `gen2_controller` 77.0%
 - **`gen5_tight_dodge`**: `neon` 99.0% | `astra` 97.0% | `example` 98.0% | `v1` 73.5% | `rusher` 69.5% | `gen2_controller` 70.0%
@@ -92,3 +95,8 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p5_prism_mixup` | `gen9` | 94 | 28-35-31 | 46.3% | Ptnml `[6,11,19,6,5]` | -2.23 | **REJECTED** (-26 Elo) | Shifting Prism 3-ray fan (`±0.055 rad`) pulled center ray off target |
 | 2026-12-15 | `p5_aim_mixup_lateral` | `gen9` | 66 | 14-20-32 | 45.5% | Ptnml `[3,10,10,10,0]` | -2.30 | **REJECTED** (-32 Elo) | Adding mixup at `100–130px` hurt close-mid accuracy; `gen9`'s `>130px` fixed `±0.042` is better |
 | 2026-12-15 | `p5_prism_long_trace` | `gen9` | 82 | 25-31-26 | 46.3% | Ptnml `[4,10,18,6,3]` | -2.31 | **REJECTED** (-25 Elo) | 2.4s Prism trace preferred speculative multi-bounce shots over cleaner direct shots |
+| 2026-12-15 | `p6_cd_spacing` | `gen9` | 94 | 28-32-34 | 47.9% | Ptnml `[5,6,26,8,2]` | -2.46 | **REJECTED** (-15 Elo) | Diving -40px when ready ate return fire |
+| 2026-12-15 | **`p6_multi_hyp_aim`** | `gen9` | 334 | **127-92-115** | **55.2%** | Ptnml `[11,29,65,38,24]` | **+2.95** | **ACCEPTED (+37 Elo, 99.3% conf!)** | Multi-hypothesis (`full+half+static`) aim scoring with enemy turniness detector (initial 320g: 53.4% + fresh 334g confirm: 55.2%) -> **`gen10_multi_hyp_aim`** |
+| 2026-12-15 | `p6_shield_drop_prefire` | `gen9` | 48 | 13-14-21 | 49.0% | Ptnml `[0,5,15,4,0]` | -2.26 | **REJECTED** (-7 Elo) | Too rare / slight early-fire bias |
+| 2026-12-15 | `p6_pickup_far_edge` | `gen9` | 178 | 54-53-71 | 50.3% | Ptnml `[8,15,40,20,6]` | -2.22 | **REJECTED** (+2 Elo) | Negligible gain |
+| 2026-12-15 | `p6_hit_dmg_only` | `gen9` | 48 | 11-13-24 | 47.9% | Ptnml `[0,3,20,1,0]` | -5.53 | **REJECTED** (-14 Elo) | Scaling hard-hit dodge weights by `b.damage` distorted clean dodge geometry |
