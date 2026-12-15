@@ -910,6 +910,46 @@ function decide(s, m) {
   const hasDanger = haz.length > 0 || vHaz.length > 0 || enemyBLs.length > 0;
   const ownBit = myMastery === "lava" ? 1 : myMastery === "ice" ? 2 : 4;
 
+  // Escape-gradient raycast when currently trapped inside hostile terrain (fixes 0-gradient Ice trap!)
+  const curZm = zoneMaskAt(me.x, me.y);
+  const curHostile = curZm & ~ownBit;
+  const trappedInIce = (curHostile & 2) !== 0 && !(me.iceArmorHp > 0);
+  let escX = 0, escY = 0, hasEsc = false;
+  if (curHostile !== 0) {
+    let bestR = 1e9;
+    const rays = 16;
+    for (let k = 0; k < rays; k++) {
+      const a = (k * TAU) / rays;
+      const ux = cos(a), uy = sin(a);
+      for (let r = 18; r <= 144; r += 18) {
+        const tx = me.x + ux * r, ty = me.y + uy * r;
+        if (tx < 18 || tx > W - 18 || ty < 18 || ty > H - 18 || hasContact(tx, ty, 16)) break;
+        const zm = zoneMaskAt(tx, ty);
+        const stillBad = trappedInIce ? ((zm & 2) !== 0) : ((zm & curHostile) !== 0);
+        if (!stillBad) {
+          if (r < bestR) { bestR = r; escX = ux; escY = uy; hasEsc = true; }
+          break;
+        }
+      }
+    }
+    // Fallback: move away from hostile zone center if >144px deep
+    if (!hasEsc) {
+      for (let i = 0; i < zones.length; i++) {
+        const z = zones[i];
+        const bit = z.type === "lava" ? 1 : z.type === "ice" ? 2 : 4;
+        if ((curHostile & bit) && touchesZone(me.x, me.y, z)) {
+          const cx = z.cx !== undefined ? z.cx : z.x + z.w * 0.5;
+          const cy = z.cy !== undefined ? z.cy : z.y + z.h * 0.5;
+          const d = hypot(me.x - cx, me.y - cy) || 1;
+          escX = (me.x - cx) / d;
+          escY = (me.y - cy) / d;
+          hasEsc = true;
+          break;
+        }
+      }
+    }
+  }
+
   const zonePen = (x, y, cd, danger) => {
     const zm = zoneMaskAt(x, y);
     if (!zm) return 0;
@@ -976,6 +1016,7 @@ function decide(s, m) {
     }
 
     sc2 += 0.4 * (zonePen(p2[0], p2[1], me.cd, hasDanger) + blPen(p2[0], p2[1], 0.2));
+    if (hasEsc) sc2 += (dx2 * escX + dy2 * escY) * (trappedInIce ? 340 : 90);
     if (hypot(dx2, dy2) > 0.5 && hypot(p2[0] - p1[0], p2[1] - p1[1]) < 4.5) sc2 -= P.stuckPen;
     if (!hasIt1) {
       for (let i = 0; i < items.length; i++) {
@@ -1017,6 +1058,7 @@ function decide(s, m) {
     }
 
     sc1 += zonePen(p1[0], p1[1], me.cd, hasDanger) + blPen(p1[0], p1[1], 0.1);
+    if (hasEsc) sc1 += (dx * escX + dy * escY) * (trappedInIce ? 620 : 180);
     const clr = min(p1[0] - 16, W - 16 - p1[0], p1[1] - 16, H - 16 - p1[1]);
     if (clr < 26) sc1 -= (26 - clr) * P.wallMarginPen;
 

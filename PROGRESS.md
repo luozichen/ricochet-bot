@@ -5,13 +5,14 @@
 ## Terrain Edition (`vendor/ricochet-arena`, commit `a4f544d`)
 Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Elemental Ammo (3 stacks), Elemental Ults (5 stacks), dynamic expanding polygon zones, 200 HP, 65 HP Shield buffer, Ball Lightnings, Backstab (`1.95×` within `135px`), 4 new items (`medkit`/`haste`/`ricochet`/`vamp`), and 4 new official presets (`rush`, `sniper`, `phantom`, `guardian`).
 
-### Current Master (`bot.js` — `gen20_storm_counter`)
-- **Size**: `46.1 KiB` / `128 KiB` limit
+### Current Master (`bot.js` — `gen21_zone_escape`)
+- **Size**: `47.7 KiB` / `128 KiB` limit
 - **Determinism**: `4/4` bit-identical replays PASSED
-- **Speed**: `~0.92–1.08 ms` avg turn single-threaded (`max 12.5 ms` / `600 ms` limit; `~2.85 ms` under 24-core load)
-- **Upgrade over `gen19_adaptive_ls`**: Include enemy `ultStorm` in `foeUltDanger` + velocity-predicted Ball Lightning avoidance (`bl.x + bl.vx * dt`, `128px`, `1.15×`) — **double-confirmed across 686 games (`371W-315L-0D`, 54.1%, +28 Elo, `59 WW` vs `31 LL`, `p=0.0016`, 99.84% conf!)**.
+- **Speed**: `~1.0–1.2 ms` avg turn single-threaded (`~2.56 ms` under 24-core load)
+- **Upgrade over `gen20_storm_counter`**: **Hostile-Zone Escape Gradient** — discovered from loss telemetry that once trapped inside `0.1×`-speed Ice (`1.5px` per `0.1s` step), all 26 rollout moves stayed inside Ice with identical `-1450` penalty (zero escape gradient!). Added 16-ray shortest-exit raycast + smooth outward escape gradient in Ply-1 (`+620` Ice / `+180` hostile) and Ply-2 (`+340` Ice / `+90` hostile).
+- **Official Fishtest `LLR_logistic` `[0, +24.4 Elo]` SPRT vs `gen20_storm_counter`**: **ACCEPTED over 508 games (254 pairs) — `273W-235L-0D` (53.7%, +26 Elo, `38 WW` vs `19 LL`, `LLR +3.215`, `p=0.0054`, 99.5% conf!)**.
 - **Pre-migration baseline (`gen15_beam2_nav08` on `a4f544d`)**: `22.9%` vs official presets (`rush` 5-25, `sniper` 9-21, `phantom` 6-24, `guardian` 7-22-1).
-- **Progression Benchmark (`gen20_storm_counter`, 100 games/opponent, 24 workers)**:
+- **Previous (`gen20_storm_counter`) Progression Benchmark (100 games/opponent, 24 workers)**:
 
 | Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
 |---|---|---|---|---|---|
@@ -64,6 +65,12 @@ Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Element
 | 2026-12-16 | `t6_firebomb_aim_pure` | `gen19` | 164 | 80-84-0 | 48.8% | `[12,0,60,0,10]` | -2.99 | **REJECTED** | Neutral/negative on `gen19` |
 | 2026-12-16 | `t6_storm_ult_timing` | `gen19` | 84 | 38-46-0 | 45.2% | `[7,0,32,0,3]` | -3.03 | **REJECTED** | Holding Storm Ult past 460px delayed pressure |
 | 2026-12-16 | **`t6_ultstorm_kite_bl`** | `gen19` | 686 (2 runs) | **371-315-0** | **54.1%** | **`[31,0,253,0,59]`** | **+3.13** | **PROMOTED (`gen20`)** | Enemy `ultStorm` kite + velocity-predicted Ball Lightning avoidance (`59 WW` vs `31 LL`, `p=0.0016`, 99.84% conf!) |
+| 2026-12-16 | *Fishtest Upgrade* | — | — | — | — | — | — | **INFRA** | Ported official `fishtest/LLRcalc.py` `LLR_logistic` (constrained multinomial MLE) + tightened bounds to `[0, +24.4 Elo]`, `minPairs=80`, `maxPairs=600` |
+| 2026-12-16 | `t8_exact_physics_fixes` | `gen20` | 616 | 308-307-1 | 50.1% | `[37,0,233,1,37]` | -2.96 | **REJECTED** | Exact Fishtest caught earlier 43-pair false positive cleanly |
+| 2026-12-16 | `t11_true_bl_velocity` | `gen20` | 1194 | 608-584-2 | 51.0% | `[53,0,479,0,65]` | -3.07 | **REJECTED** | Small +7 Elo, below +24.4 Elo bar |
+| 2026-12-16 | `t12_beam_sort_scStraight` | `gen20` | 1152 | 579-573-0 | 50.3% | `[110,0,353,0,113]` | -3.09 | **REJECTED** | Exact Fishtest caught 40-pair 65% spike cleanly |
+| 2026-12-16 | `t13_bl_hard_avoid` | `gen20` | 282 | 138-144-0 | 48.9% | `[14,0,116,0,11]` | -2.96 | **REJECTED** | `-450k` BL penalty over-panicked into bullets/walls |
+| 2026-12-16 | **`t13_zone_escape_gradient`** | `gen20` | 508 | **273-235-0** | **53.7%** | **`[19,0,197,0,38]`** | **+3.21** | **PROMOTED (`gen21`)** | 16-ray shortest-exit hostile zone escape gradient (fixes 0-gradient Ice trap! `38 WW` vs `19 LL`, `p=0.0054`, 99.5% conf!) |
 
 ---
 
