@@ -154,3 +154,8 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p16_enemy_shield_econ` | `gen13` | 140 | 42-44-54 | 49.3% | Ptnml `[5,9,42,11,3]` | -3.15 | **REJECTED** (-5 Elo) | Neutral |
 | 2026-12-15 | `p16_cloak_buff_grab` | `gen13` | 148 | 42-41-65 | 50.3% | Ptnml `[3,9,49,10,3]` | -3.01 | **REJECTED** (+2 Elo) | Neutral |
 | 2026-12-15 | `p16_vhaz_weight_up` | `gen13` | 220 | 66-65-89 | 50.2% | Ptnml `[7,23,50,22,8]` | -2.98 | **REJECTED** (+2 Elo) | `vHazWeight 1.35` already near optimum |
+| 2026-12-15 | `p17_vhaz_exact_lead` | `gen13` | 104 | 23-39-42 | 42.3% | Ptnml `[7,11,27,5,2]` | -3.02 | **REJECTED** (confirm) | Initial 400g 53.4% (`LLR +0.76`) failed fresh-seed confirm (42.3%); combined 51.1% |
+| 2026-12-15 | `p17_arc_lead_aim` | `gen13` | 88 | 26-37-25 | 43.8% | Ptnml `[7,9,19,6,3]` | -2.96 | **REJECTED** (-44 Elo) | Circular arc lead over-estimated curvature |
+| 2026-12-15 | `p17_foe_next_pos_eval` | `gen13` | 318 | 94-87-137 | 51.1% | Ptnml `[8,36,68,35,12]` | -2.99 | **REJECTED** (+8 Elo) | Neutral / slight positive |
+| 2026-12-15 | `p17_vhaz_r1_plus_r2` | `gen13` | 80 | 31-32-17 | 49.4% | Ptnml `[1,0,38,1,0]` | -5.86 | **REJECTED** (-4 Elo) | Neutral |
+| 2026-12-15 | `p17_2step_soft_trigger` | `gen13` | 158 | 53-55-50 | 49.4% | Ptnml `[5,14,45,8,7]` | -2.98 | **REJECTED** (-4 Elo) | Keeping `-8000` hard-hit trigger is cleaner |
