@@ -3,7 +3,7 @@ const A = require("node:assert/strict");
 const { arena, game, loadBot } = require("./engine-loader");
 
 const bot = loadBot(process.argv[2] || "bot.js");
-const opps = ["example.js", "neon.js", "astra.js"].map(loadBot);
+const opps = ["rush.js", "sniper.js", "phantom.js", "guardian.js"].map(loadBot);
 
 function runStrict(botA, botB, seed, flipped, maxSteps) {
   const map = arena(seed);

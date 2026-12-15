@@ -57,12 +57,12 @@ if (!isMainThread) {
   const pathA = resolveBotPath(target);
   const infoA = loadBot(pathA);
   const opponents = [
-    "neon.js",
-    "astra.js",
-    "example.js",
-    "bots/v1.js",
-    "bots/rusher.js",
-    "bots/gen2_controller.js",
+    "rush.js",
+    "sniper.js",
+    "phantom.js",
+    "guardian.js",
+    "bots/gen15_beam2_nav08.js",
+    "bots/gen16_lava.js",
   ].map(resolveBotPath).filter((p) => fs.existsSync(p));
 
   const seeds = Array.from({ length: pairs }, (_, i) => startSeed + i);

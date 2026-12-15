@@ -1,8 +1,43 @@
 # Ricochet Bot — Progression & SPRT Ledger
 
-All tests run on Judy's exact unmodified engine (`vendor/ricochet-arena`, commit `17e897e`: corner spawns, 60s no-damage draw rule, 3-ring walls, distance-scaled 3–10s buffs).
+---
 
-## Current Master (`bot.js` — `gen15_beam2_nav08`)
+## Terrain Edition (`vendor/ricochet-arena`, commit `a4f544d`)
+Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Elemental Ammo (3 stacks), Elemental Ults (5 stacks), dynamic expanding polygon zones, 200 HP, 65 HP Shield buffer, Ball Lightnings, Backstab (`1.95×` within `135px`), 4 new items (`medkit`/`haste`/`ricochet`/`vamp`), and 4 new official presets (`rush`, `sniper`, `phantom`, `guardian`).
+
+### Current Master (`bot.js` — `gen16_lava`)
+- **Size**: `41.1 KiB` / `128 KiB` limit
+- **Determinism**: `4/4` bit-identical replays PASSED
+- **Speed**: `~2.4–3.2 ms` avg turn single-threaded (`max 15.1 ms` / `600 ms` limit)
+- **Migration**: Built on `gen15_beam2_nav08`'s 2-Ply Beam Search core with full Terrain Edition mechanics (`mastery: "lava"`, `ult` casting, dynamic polygon zone distance/speed/immunity, 200 HP / 65 HP Shield buffer, Ball Lightning avoidance, new items & elemental bullet speeds/bounces, and `haz.length === 0` 2-ply skip).
+- **Pre-migration baseline (`gen15_beam2_nav08` on `a4f544d`)**: `22.9%` vs official presets (`rush` 5-25, `sniper` 9-21, `phantom` 6-24, `guardian` 7-22-1).
+- **Post-migration (`gen16_lava` on `a4f544d`, 240 games vs presets)**: **`87.1%` (`209W-31L-0D`)**!
+
+### Mastery Meta Round-Robin (1,680 games, 30 pairs = 60g/matchup, seeds 8000–8029)
+
+| Rank | Bot | Overall Score (420g) | Record | vs `gen16_lava` | vs Presets (240g) |
+|---|---|---|---|---|---|
+| **#1** | **`gen16_lava`** | **77.1%** | **324W-96L-0D** | — | **87.1%** (209W-31L) |
+| #2 | `gen16_storm` | 73.3% | 308W-112L-0D | 25W-35L (41.7%) | 84.6% (203W-37L) |
+| #3 | `gen16_adaptive` | 63.9% | 268W-151L-1D | 25W-35L (41.7%) | 75.2% (180W-59L-1D) |
+| #4 | `sniper` (Judy preset) | 50.0% | 210W-210L-0D | 13W-47L (21.7%) | — |
+| #5 | `gen16_ice` | 47.5% | 199W-220L-1D | 15W-45L (25.0%) | 61.5% (147W-92L-1D) |
+| #6 | `rush` (Judy preset) | 37.9% | 158W-260L-2D | 7W-53L (11.7%) | — |
+| #7 | `phantom` (Judy preset) | 28.6% | 120W-300L-0D | 6W-54L (10.0%) | — |
+| #8 | `guardian` (Judy preset) | 21.7% | 91W-329L-0D | 5W-55L (8.3%) | — |
+
+### Terrain Edition SPRT Patch History (Strict 95% Fishtest: `α=0.05, β=0.05`, `minPairs=40`)
+
+| Date | Patch | Base | Games | W-L-D | Score | Ptnml `[LL,LD,DD/WL,WD,WW]` | LLR | Verdict | Notes |
+|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-16 | `gen16_lava` | `gen15` | 1680 RR | 324-96-0 | **77.1%** | — | — | **PROMOTED** | First Terrain Edition master; #1 in 8-bot round-robin (`87.1%` vs Judy's 4 presets) |
+
+---
+
+## Classic Edition Archive (`vendor/ricochet-arena`, commit `17e897e`)
+All tests below ran on Judy's Classic Edition engine (`17e897e`: corner spawns, 60s no-damage draw rule, 3-ring walls, distance-scaled 3–10s buffs).
+
+### Final Classic Master (`bots/gen15_beam2_nav08.js`)
 - **Size**: `38.5 KiB` / `128 KiB` limit
 - **Speed**: `~1.3–2.0 ms` avg turn (`< 160 ms` max / `600 ms` limit)
 - **Upgrade over `gen14`**: Boosted 2-Ply Beam Search lookahead weight from `0.30 → 0.80` (true 2-ply value function peak!) — **+26 Elo (53.7%, 99.4% conf across 800 games, `322W-263L`, `68 WW` vs `40 LL`, `p=0.0063`)**.

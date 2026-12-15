@@ -33,54 +33,8 @@ function loadBot(filePath) {
   return { fn, size, path: full, name: path.basename(full, ".js") };
 }
 
-function snapTank(o) {
-  return {
-    ...o,
-    cd: o.cd / (o.power ? 200 : 100),
-    lock: o.lock / 100,
-    shield: o.shield / 100,
-    power: o.power / 100,
-    prism: o.prism / 100,
-    cloak: o.cloak / 100,
-    spans: { ...o.spans },
-  };
-}
-
 function fastView(g, i) {
-  const time = g.time;
-  const p = g.p;
-  const balls = g.balls;
-  const bOut = new Array(balls.length);
-  for (let k = 0; k < balls.length; k++) {
-    const b = balls[k];
-    bOut[k] = {
-      id: b.id,
-      x: b.x,
-      y: b.y,
-      vx: b.vx,
-      vy: b.vy,
-      bounces: b.bounces,
-      mine: b.owner === i,
-      left: b.left,
-      damage: b.damage,
-      free: Math.max(0, (b.until - time) / 100),
-    };
-  }
-  const foeSnap = p[1 - i].cloak || p[1 - i].hp <= 0 ? null : snapTank(p[1 - i]);
-  return {
-    W: 960,
-    H: 540,
-    t: time / 100,
-    me: snapTank(p[i]),
-    foe: foeSnap,
-    foes: foeSnap ? [foeSnap] : [],
-    rules: RULES,
-    paths: g.map.paths,
-    walls: g.map.walls,
-    zones: g.map.zones,
-    items: g.items,
-    balls: bOut,
-  };
+  return g.view(i);
 }
 
 module.exports = { ENGINE_DIR, arena, game, RULES, resolveBotPath, loadBot, fastView };
