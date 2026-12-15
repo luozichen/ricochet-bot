@@ -112,3 +112,8 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p8_prism_vhaz` | `gen10` | 86 | 27-32-27 | 47.1% | Ptnml `[5,8,19,9,2]` | -2.21 | **REJECTED** (-20 Elo) | Predictive 3-ray `vHaz` over-penalized movement before shots fired |
 | 2026-12-15 | `p8_aim_5slot` | `gen10` | 138 | 47-52-39 | 48.2% | Ptnml `[12,7,31,12,7]` | -2.24 | **REJECTED** (-13 Elo) | `gen9`'s 3-slot `±0.042` beats 5-slot `±0.032/±0.064` |
 | 2026-12-15 | `p8_foe_ice_punish` | `gen10` | 48 | 18-19-11 | 49.0% | Ptnml `[0,1,23,0,0]` | -12.62 | **REJECTED** (-7 Elo) | Too rare |
+| 2026-12-15 | `p9_anti_pointblank_prism` | `gen11` | 118 | 39-41-38 | 49.2% | Ptnml `[5,10,30,10,4]` | -2.21 | **REJECTED** (-6 Elo) | Neutral |
+| 2026-12-15 | `p9_cloak_blind_shot` | `gen11` | 100 | 24-33-43 | 45.5% | Ptnml `[5,10,25,9,1]` | -3.06 | **REJECTED** (confirm) | Initial 26-pair 60.6% was α=0.10 early-stop noise; failed 95% fresh-seed confirmation (combined 50.6%) |
+| 2026-12-15 | `p9_wall_shield_duel` | `gen11` | 48 | 11-15-22 | 45.8% | Ptnml `[2,2,18,2,0]` | -2.92 | **REJECTED** (-29 Elo) | Hiding behind walls on cd/shield surrendered tempo |
+| 2026-12-15 | `p9_wall_bank_prefer` | `gen11` | 92 | 29-32-31 | 48.4% | Ptnml `[3,8,26,7,2]` | -2.54 | **REJECTED** (-11 Elo) | Speculative behind-wall bounces wasted cooldown |
+| 2026-12-15 | `p9_high_fire_rate` | `gen11` | 96 | 31-33-32 | 49.0% | Ptnml `[3,7,31,3,4]` | -2.24 | **REJECTED** (-7 Elo) | Lower thresholds fired too many low-prob shots |
