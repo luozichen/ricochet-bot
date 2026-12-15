@@ -2,21 +2,22 @@
 
 All tests run on Judy's exact unmodified engine (`vendor/ricochet-arena`, commit `17e897e`: corner spawns, 60s no-damage draw rule, 3-ring walls, distance-scaled 3–10s buffs).
 
-## Current Master (`bot.js` — `gen8_buff_deny`)
-- **Size**: `35.1 KiB` / `128 KiB` limit
-- **Speed**: `~0.77–1.15 ms` avg turn (`< 77 ms` max / `600 ms` limit)
+## Current Master (`bot.js` — `gen9_aim_mixup`)
+- **Size**: `35.5 KiB` / `128 KiB` limit
+- **Speed**: `~0.78–1.14 ms` avg turn (`< 59 ms` max / `600 ms` limit)
 - **Progression Benchmark (100 games each, seeds `6000–6049` × 2 sides)**:
 
 | Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
 |---|---|---|---|---|---|
-| `neon` (Judy built-in) | 100W-0L-0D | **100.0%** | +99.1 | 17.6s | 0.96ms (65.9ms) |
-| `astra` (Judy built-in) | 98W-2L-0D | **98.0%** | +94.5 | 10.8s | 0.96ms (77.0ms) |
-| `example` (Judy built-in) | 100W-0L-0D | **100.0%** | +97.6 | 8.9s | 1.15ms (57.2ms) |
-| `bots/v1.js` (gen0) | 73W-6L-21D | **83.5%** | **+64.2** | 68.9s | 0.77ms (57.9ms) |
-| `bots/rusher.js` (gen1) | 77W-11L-12D | **83.0%** | **+58.8** | 73.6s | 0.80ms (57.2ms) |
-| `bots/gen2_controller.js` | 67W-12L-21D | **77.5%** | **+49.1** | 80.7s | 0.78ms (48.7ms) |
+| `neon` (Judy built-in) | 100W-0L-0D | **100.0%** | +99.7 | 17.4s | 0.80ms (54.9ms) |
+| `astra` (Judy built-in) | 98W-2L-0D | **98.0%** | +93.1 | 10.5s | 0.93ms (40.7ms) |
+| `example` (Judy built-in) | 100W-0L-0D | **100.0%** | +97.5 | 9.2s | 1.14ms (57.5ms) |
+| `bots/v1.js` (gen0) | 84W-5L-11D | **89.5%** | **+67.6** | 78.2s | 0.78ms (58.3ms) |
+| `bots/rusher.js` (gen1) | 72W-14L-14D | **79.0%** | +51.2 | 71.2s | 0.81ms (58.3ms) |
+| `bots/gen2_controller.js` | 64W-13L-23D | **75.5%** | +49.8 | 82.0s | 0.79ms (58.4ms) |
 
 ### Previous Generations Progression (for comparison)
+- **`gen8_buff_deny`**: `neon` 100.0% | `astra` 98.0% | `example` 100.0% | `v1` 83.5% | `rusher` 83.0% | `gen2_controller` 77.5%
 - **`gen6_moving_rollout`**: `neon` 100.0% | `astra` 98.0% | `example` 99.0% | `v1` 83.0% | `rusher` 78.5% | `gen2_controller` 77.0%
 - **`gen5_tight_dodge`**: `neon` 99.0% | `astra` 97.0% | `example` 98.0% | `v1` 73.5% | `rusher` 69.5% | `gen2_controller` 70.0%
 - **`gen4_hybrid_tempo`**: `neon` 100.0% | `astra` 98.0% | `example` 98.0% | `v1` 61.0% | `rusher` 52.5% | `gen2_controller` 58.5%
@@ -83,3 +84,8 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p2_aim_bank_0lead` | `gen7` | 60 | 11-23-26 | 40.0% | Ptnml `[7,6,10,6,1]` | -2.36 | **REJECTED** | 0-lead bank shots outscored better led shots |
 | 2026-12-15 | `p2_aim_shield_preaim` | `gen7` | 70 | 22-21-27 | 50.7% | Ptnml `[0,4,27,3,1]` | -2.29 | **REJECTED** (+5 Elo) | Tiny positive, below +42 Elo bar |
 | 2026-12-15 | **`p3_buff_deny_close`** | `gen7` | 146 | **52-36-58** | **55.5%** | Ptnml `[2,11,32,25,3]` | **+2.34** | **ACCEPTED (+38 Elo, 98.6% conf!)** | Stay close (`<=150px`) when foe is about to grab uncontested buff to shrink its 3–10s duration -> **`gen8_buff_deny`** |
+| 2026-12-15 | **`p4_aim_mixup`** | `gen8` | 80 | **35-20-25** | **59.4%** | Ptnml `[1,6,17,9,7]` | **+2.20** | **ACCEPTED (+66 Elo, 99.0% conf!)** | Deterministic shot-parity `±0.042 rad` aim variation (`dFoe>130`, non-Prism) -> **`gen9_aim_mixup`** |
+| 2026-12-15 | `p4_prism_cloak_ambush` | `gen8` | 180 | 56-51-73 | 51.4% | Ptnml `[3,10,62,9,6]` | -2.22 | **REJECTED** (+10 Elo) | Slightly positive but rare (`prism+cloak` combo); below +42 Elo bar |
+| 2026-12-15 | `p4_clean_modes` | `gen8` | 192 | 60-56-76 | 51.0% | Ptnml `[3,17,58,9,9]` | -2.29 | **REJECTED** (+7 Elo) | Center-active 4-mode split was slightly positive, below +42 Elo bar |
+| 2026-12-15 | `p4_dijkstra_cs20` | `gen8` | 66 | 16-24-26 | 43.9% | Ptnml `[4,10,11,6,2]` | -2.21 | **REJECTED** (-42 Elo) | Finer 20px grid hugged walls too tightly & slowed turn time (+0.21ms) |
+| 2026-12-15 | `p4_adaptive_strafe` | `gen8` | 116 | 35-41-40 | 47.4% | Ptnml `[8,12,20,14,4]` | -2.34 | **REJECTED** (-18 Elo) | Flipping strafe on every enemy shot jittered back into incoming fire |

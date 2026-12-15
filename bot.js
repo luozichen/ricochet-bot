@@ -1027,6 +1027,13 @@ function decide(s, m) {
     } else {
       fire = sBest > thresh && closeOk;
     }
+    // Aim Mixup: add slight deterministic shot-parity variation at medium-long range (>130px)
+    // so smart dodgers can't predict the exact same shot angle every turn!
+    if (fire && dFoe > 130 && !isPrism && sBest > thresh + 40 && foe.hp > myDmg) {
+      const slot = m.shotParity % 3;
+      if (slot === 1) bestAng += 0.042;
+      else if (slot === 2) bestAng -= 0.042;
+    }
     if (fire) m.shotParity++;
   }
 
