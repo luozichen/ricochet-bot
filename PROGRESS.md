@@ -51,3 +51,8 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `exp_aim_accel` | `gen3` | 72 | 17-31-24 | 40.3% | 5/14/17 | -2.22 | **REJECTED** | Unsmoothed `foe.vx/vy` overshot zig-zags; `±0.12` prism shift broke center fan |
 | 2026-12-15 | `exp_2step_v2` | `gen3` | 300 | 113-108-79 | 50.8% | 36/81/33 | -0.41 | Neutral (+12% vs v1) | Emergency-only 2-step turn fixed v1's regression, slightly positive |
 | 2026-12-15 | `exp_hybrid_tempo` | `gen3` | 300 | 116-92-92 | **54.0%** | **52/62/36** | **+1.44** | **ACCEPTED (94.5% conf, p=0.055)** | `gen3` spawn control + prism flood + `rusher` tighter tempo (`idealDist 165`, `fireThreshNorm 162`) -> **`gen4_hybrid_tempo`** |
+| 2026-12-15 | `fl_prism_vhaz` | `gen4` | 300 | 112-106-82 | **51.0%** | **45/67/38** | +0.05 | Positive (74.5% conf) | Pre-dodge all 3 Prism rays (`a0 ± 0.24`) when `foe.prism > 0` |
+| 2026-12-15 | `fl_item_race_vel` | `gen4` | 300 | 107-104-89 | **50.5%** | **46/64/40** | -0.15 | Positive (70.5% conf) | Velocity-aware item race (`foeD` adjusted by foe heading) |
+| 2026-12-15 | `creative_ice_trap` | `gen4` | 300 | 113-114-73 | 49.8% | 21/106/23 | -0.89 | Neutral | Holding unbuffed long-range shots vs fast foes was break-even |
+| 2026-12-15 | `fl_wall_dodge_aim` | `gen4` | 300 | 110-118-72 | 48.7% | 29/85/36 | -1.97 | Negative | Biasing aim 14px off-center near walls hurt direct hit rate |
+| 2026-12-15 | `creative_spawn_camp` | `gen4` | 300 | 109-117-74 | 48.7% | 20/104/26 | -1.56 | Negative | Skipping far cloak before 5s spawn gave foe free cloaks |
