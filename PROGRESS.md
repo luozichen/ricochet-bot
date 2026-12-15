@@ -159,3 +159,8 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p17_foe_next_pos_eval` | `gen13` | 318 | 94-87-137 | 51.1% | Ptnml `[8,36,68,35,12]` | -2.99 | **REJECTED** (+8 Elo) | Neutral / slight positive |
 | 2026-12-15 | `p17_vhaz_r1_plus_r2` | `gen13` | 80 | 31-32-17 | 49.4% | Ptnml `[1,0,38,1,0]` | -5.86 | **REJECTED** (-4 Elo) | Neutral |
 | 2026-12-15 | `p17_2step_soft_trigger` | `gen13` | 158 | 53-55-50 | 49.4% | Ptnml `[5,14,45,8,7]` | -2.98 | **REJECTED** (-4 Elo) | Keeping `-8000` hard-hit trigger is cleaner |
+| 2026-12-15 | `p18_fix_weadv_shield` | `gen13` | 80 | 35-34-11 | 50.6% | Ptnml `[0,1,37,2,0]` | -5.04 | **REJECTED** (+4 Elo) | Rare trigger / neutral |
+| 2026-12-15 | `p18_prism_flood_pre_shield` | `gen13` | 80 | 32-32-16 | 50.0% | Ptnml `[0,0,40,0,0]` | -9.82 | **REJECTED** (+0 Elo) | Exact neutral |
+| 2026-12-15 | `p18_vhaz_hybrid_close` | `gen13` | 96 | 28-39-29 | 44.3% | Ptnml `[8,9,20,8,3]` | -3.01 | **REJECTED** (-40 Elo) | Pure moving `vHaz` beats stationary even at `<120px` |
+| 2026-12-15 | `p18_buff_deny_tighter` | `gen13` | 300 | 89-83-128 | 51.0% | Ptnml `[11,17,88,23,11]` | -3.29 | **REJECTED** (+7 Elo) | Slight positive, below +42 Elo bar |
+| 2026-12-15 | `p18_aim_mixup_032` | `gen13` | 114 | 37-43-34 | 47.4% | Ptnml `[4,14,27,8,4]` | -3.07 | **REJECTED** (-18 Elo) | `±0.042 rad` is the exact peak (beats both `0.032` and `0.058`!) |
