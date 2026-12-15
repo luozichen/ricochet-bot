@@ -5,15 +5,12 @@
 ## Terrain Edition (`vendor/ricochet-arena`, commit `a4f544d`)
 Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Elemental Ammo (3 stacks), Elemental Ults (5 stacks), dynamic expanding polygon zones, 200 HP, 65 HP Shield buffer, Ball Lightnings, Backstab (`1.95×` within `135px`), 4 new items (`medkit`/`haste`/`ricochet`/`vamp`), and 4 new official presets (`rush`, `sniper`, `phantom`, `guardian`).
 
-### Current Master (`bot.js` — `gen17_status_ultrush`)
-- **Size**: `45.1 KiB` / `128 KiB` limit
+### Current Master (`bot.js` — `gen18_ultfire_kite`)
+- **Size**: `45.2 KiB` / `128 KiB` limit
 - **Determinism**: `4/4` bit-identical replays PASSED
-- **Speed**: `~1.22 ms` avg turn single-threaded (`~2.19 ms` under 24-core load, `max 125 ms` / `600 ms` limit) — **`2.59×` bit-identical speedup** via lazy 3-state exact 16px zone grid (`0` diffs across 1,004 turns).
-- **Upgrade over `gen16_lava`**:
-  - Full Terrain Edition buff accounting (`ultFire=2`, `ultStorm=1.5`, `iceArmor=1`, `haste`/`vamp`/`ricochet`) + Enemy Panic execution + Ice Armor Shatter (`175px`) spacing + Cloak Backstab (`1.95×` within `135px`) + aggressive Lava Ult stack farming (`ownZoneFarmBonus 360`, stay-in-Lava `+210`, wider Ult cast).
-  - Direct fresh-seed SPRT vs `gen16_lava`: **ACCEPTED (`70W-38L-0D`, 64.8%, `23 WW` vs `7 LL`, `LLR +2.99`, `p=0.0006`, 99.94% conf)**; also beat `t1_status_and_buffs` alone **`251W-229L` (52.3%, +16 Elo, 88.2% conf)** over 480g.
+- **Speed**: `~1.22 ms` avg turn single-threaded (`~2.5–2.9 ms` under 24-core load, `max 185 ms` / `600 ms` limit)
+- **Upgrade over `gen17_status_ultrush`**: Dedicated anti-`ultFire` hard cover & deeper kite (`foeUltDanger`: `+165` behind-wall cover bonus, `450px` / `0.75×` kite when opponent has `ultFire` and we don't) — **double-confirmed across 504 games (`280W-224L-0D`, 55.6%, +39 Elo, `46 WW` vs `18 LL`, 99.97% conf!)**.
 - **Pre-migration baseline (`gen15_beam2_nav08` on `a4f544d`)**: `22.9%` vs official presets (`rush` 5-25, `sniper` 9-21, `phantom` 6-24, `guardian` 7-22-1).
-- **Post-migration (`gen16_lava` on `a4f544d`, 240 games vs presets)**: **`87.1%` (`209W-31L-0D`)**!
 
 ### Mastery Meta Round-Robin (1,680 games, 30 pairs = 60g/matchup, seeds 8000–8029)
 
@@ -39,6 +36,11 @@ Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Element
 | 2026-12-16 | `t1_adaptive_lava_storm` | `gen16` | 480 | 252-228-0 | 52.5% | `[41,0,146,0,53]` | -0.74 | Positive (+17 Elo, 89.3%) | Spawn-adaptive `lava` vs `storm` (never `ice`); saved for re-test on `gen17` |
 | 2026-12-16 | `t1_status_and_buffs` | `gen16` | 472 (2 runs) | **265-206-1** | **56.3%** | `[24,0,158,1,53]` | **+3.14/+2.96** | **ACCEPTED (99.9%+)** | Full Terrain Edition buff weights + Panic execution + Ice Shatter spacing + Cloak Backstab |
 | 2026-12-16 | **`t1_combo_status_rush`** | `gen16` | 108 (fresh) | **70-38-0** | **64.8%** | **`[7,0,24,0,23]`** | **+2.99** | **PROMOTED (`gen17`)** | `status_and_buffs` + `lava_ult_rush` synergy (`p=0.0006` vs `gen16`, `251-229` vs `status_and_buffs` alone) |
+| 2026-12-16 | `t2_lava_duel_home` | `gen17` | 80 | 35-45-0 | 43.8% | `[8,0,29,0,3]` | -3.00 | **REJECTED** | Edge-blending Lava farm + always-on home bonus hurt combat positioning |
+| 2026-12-16 | `t2_medkit_and_vamp_iq` | `gen17` | 110 | 52-58-0 | 47.3% | `[8,0,42,0,5]` | -3.01 | **REJECTED** | Chasing medkits at full HP to deny injured foe cost tempo |
+| 2026-12-16 | `t2_firebomb_exact_only` | `gen17` | 480 | 250-230-0 | 52.1% | `[26,0,178,0,36]` | -2.03 | Positive (+14 Elo, 89.9%) | Exact Fire Bomb radius/dodge slightly positive alone, but regressed when combined with `ultfire_kite` (`46-56`) |
+| 2026-12-16 | `t2_adaptive_ls_v2` | `gen17` | 480 | 249-231-0 | 51.9% | `[42,0,147,0,51]` | -1.67 | Positive (+13 Elo, 82.6%) | Consistent small gain across `gen16` & `gen17` (`501-459` combined 960g, +15 Elo) |
+| 2026-12-16 | **`t2_enemy_ultfire_kite`** | `gen17` | 504 (2 runs) | **280-224-0** | **55.6%** | **`[18,0,188,0,46]`** | **+2.96/+3.02** | **PROMOTED (`gen18`)** | Hard wall cover (`+165`) & deeper kite (`450px`, `0.75×`) vs enemy `ultFire` (99.97% conf!) |
 
 ---
 

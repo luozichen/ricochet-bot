@@ -888,7 +888,8 @@ function decide(s, m) {
   const foePanicking = foeVisible && (foe.panic || 0) > 0.3;
   const foeNearShatter = foeVisible && (foe.iceArmorHp || 0) > 0 && (foe.iceArmorHp || 0) <= 38;
   const weAdv = foePanicking || me.ultFire > 0.5 || myBuffCount >= 2 || myBuffCount > foeBuffCount + 0.4;
-  const foeAdv = !foePanicking && !foeAboutToPick && (foe.ultFire > 0.5 || foeBuffCount > myBuffCount + 0.4);
+  const foeUltDanger = !foePanicking && foe.ultFire > 0.4 && !(me.ultFire > 0.4);
+  const foeAdv = !foePanicking && !foeAboutToPick && (foeUltDanger || foeBuffCount > myBuffCount + 0.4);
   const idealD = foeNearShatter ? max(195, P.idealDist) : foePanicking ? 110 : foeAboutToPick ? min(150, P.idealDist) : foeAdv ? P.idealDistDef : weAdv ? P.idealDistAdv : P.idealDist;
 
   const strafeDir = ((floor(s.t / 2.1) + (m.side > 0 ? 0 : 1) + floor(m.stale / 20)) & 1) ? 1 : -1;
@@ -1022,8 +1023,8 @@ function decide(s, m) {
     } else {
       los1 = hasLOS(p1[0], p1[1], foe.x, foe.y);
       if (foeAdv) {
-        if (!los1) sc1 += 75;
-        sc1 += min(d1f, 380) * 0.58;
+        if (!los1) sc1 += foeUltDanger ? 165 : 75;
+        sc1 += min(d1f, foeUltDanger ? 450 : 380) * (foeUltDanger ? 0.75 : 0.58);
         sc1 += ((p1[0] - me.x) * stx + (p1[1] - me.y) * sty) * 2.2;
       } else if (!los1) {
         sc1 -= queryNav(targetDistArr, p1[0], p1[1], foe.x, foe.y) * P.navWeight;
