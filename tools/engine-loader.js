@@ -66,12 +66,14 @@ function fastView(g, i) {
       free: Math.max(0, (b.until - time) / 100),
     };
   }
+  const foeSnap = p[1 - i].cloak || p[1 - i].hp <= 0 ? null : snapTank(p[1 - i]);
   return {
     W: 960,
     H: 540,
     t: time / 100,
     me: snapTank(p[i]),
-    foe: p[1 - i].cloak ? null : snapTank(p[1 - i]),
+    foe: foeSnap,
+    foes: foeSnap ? [foeSnap] : [],
     rules: RULES,
     paths: g.map.paths,
     walls: g.map.walls,
