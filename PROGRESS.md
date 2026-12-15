@@ -144,3 +144,8 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p14_vhaz_horizon_035` | `gen13` | 392 | 126-117-149 | 51.1% | Ptnml `[16,39,82,38,21]` | -3.00 | **REJECTED** (+8 Elo) | Slight positive, below +42 Elo bar |
 | 2026-12-15 | `p14_aim_mixup_058` | `gen13` | 166 | 51-55-60 | 48.8% | Ptnml `[9,13,41,13,7]` | -2.99 | **REJECTED** (-8 Elo) | `±0.042 rad` beats `±0.058 rad` |
 | 2026-12-15 | `p14_safe_staging` | `gen13` | 98 | 30-34-34 | 48.0% | Ptnml `[3,7,33,3,3]` | -3.10 | **REJECTED** (-14 Elo) | Neutral/slightly negative |
+| 2026-12-15 | `p15_pincer_always` | `gen13` | 102 | 26-34-42 | 46.1% | Ptnml `[4,14,23,6,4]` | -3.12 | **REJECTED** (-27 Elo) | Non-power pincer shots outscored direct high-prob shots |
+| 2026-12-15 | `p15_mixup_all_long` | `gen13` | 86 | 25-28-33 | 48.3% | Ptnml `[2,7,27,6,1]` | -2.96 | **REJECTED** (-12 Elo) | Keeping `sBest > thresh+40` and `foe.hp > myDmg` gates is better |
+| 2026-12-15 | `p15_cloak_anti_ambush` | `gen13` | 374 | 113-100-161 | 51.7% | Ptnml `[6,32,104,33,12]` | -3.02 | **REJECTED** (+12 Elo, 86.7% conf) | Genuine small gain (`12 WW` vs `6 LL`), below +42 Elo bar |
+| 2026-12-15 | `p15_snowball_staging` | `gen13` | 398 | 119-109-170 | 51.3% | Ptnml `[10,47,88,31,23]` | -3.11 | **REJECTED** (+9 Elo) | `23 WW` vs `10 LL`, but staging at `myBuffCount>=2` caused 47 stalls |
+| 2026-12-15 | `p15_vhaz_cautious_pow` | `gen13` | 80 | 22-25-33 | 48.1% | Ptnml `[1,7,28,2,2]` | -3.05 | **REJECTED** (-13 Elo) | Over-scaling `vHaz` distorted movement |
