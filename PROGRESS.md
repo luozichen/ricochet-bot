@@ -56,3 +56,6 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `creative_ice_trap` | `gen4` | 300 | 113-114-73 | 49.8% | 21/106/23 | -0.89 | Neutral | Holding unbuffed long-range shots vs fast foes was break-even |
 | 2026-12-15 | `fl_wall_dodge_aim` | `gen4` | 300 | 110-118-72 | 48.7% | 29/85/36 | -1.97 | Negative | Biasing aim 14px off-center near walls hurt direct hit rate |
 | 2026-12-15 | `creative_spawn_camp` | `gen4` | 300 | 109-117-74 | 48.7% | 20/104/26 | -1.56 | Negative | Skipping far cloak before 5s spawn gave foe free cloaks |
+| 2026-12-15 | `exp_anti_prism` | `gen4` | 112 | 33-51-28 | 42.0% | 6/32/18 | -2.25 | **REJECTED** | Retreating to 370px & skipping items near foe handed foe map control & longer buffs |
+| 2026-12-15 | `exp_low_hp_def` | `gen4` | 290 | 94-115-81 | 46.4% | 8/117/20 | -2.30 | **REJECTED** | Backing off +75px at ≤40 HP surrendered center & got cornered |
+| 2026-12-15 | `exp_combo_3` | `gen4` | 108 | 34-48-26 | 43.5% | 10/22/22 | -2.35 | **REJECTED** | Combined bundle interacted negatively (extra vHaz + 2-step slowed item tempo) |
