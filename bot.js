@@ -836,6 +836,49 @@ function decide(s, m) {
     }
   }
 
+  // Emergency 2-step turn search if EVERY straight-line candidate takes a hard hit (e.g. Prism/crossfire trap)
+  if (bestSc < -8000 && haz.length > 0) {
+    const dirs8 = [
+      [1, 0], [0.707, 0.707], [0, 1], [-0.707, 0.707],
+      [-1, 0], [-0.707, -0.707], [0, -1], [0.707, -0.707], [0, 0]
+    ];
+    let best2Sc = bestSc;
+    for (let i1 = 0; i1 < dirs8.length; i1++) {
+      const d1x = dirs8[i1][0], d1y = dirs8[i1][1];
+      const q1 = simTank(me.x, me.y, d1x, d1y, 10, foeVisible ? foe.x : undefined, foeVisible ? foe.y : undefined);
+      const qv1x = (q1[0] - me.x) * 10, qv1y = (q1[1] - me.y) * 10;
+      let sc1 = zonePen(q1[0], q1[1], me.cd, true);
+      for (let h = 0; h < haz.length; h++) {
+        const sg = haz[h];
+        const r1 = segDist(sg, me.x, me.y, qv1x, qv1y, 0, 0.1);
+        if (r1[0] < 21.2 && me.shield <= r1[1] + 0.03) sc1 -= (P.dodgeUrgent - r1[1] * 50000) * cautious;
+        else if (r1[0] < 33 && me.shield <= r1[1] + 0.05) sc1 -= (33 - r1[0]) * (33 - r1[0]) * P.dodgeSoft * cautious;
+      }
+      if (sc1 < best2Sc) continue;
+      for (let i2 = 0; i2 < dirs8.length; i2++) {
+        const d2x = dirs8[i2][0], d2y = dirs8[i2][1];
+        const q2 = simTank(q1[0], q1[1], d2x, d2y, 10, foeVisible ? foeNextX : undefined, foeVisible ? foeNextY : undefined);
+        const qv2x = (q2[0] - q1[0]) * 10, qv2y = (q2[1] - q1[1]) * 10;
+        const q3 = simTank(q2[0], q2[1], d2x, d2y, 10);
+        const qv3x = (q3[0] - q2[0]) * 10, qv3y = (q3[1] - q2[1]) * 10;
+        let sc2 = sc1 + 0.4 * zonePen(q2[0], q2[1], me.cd, true);
+        for (let h = 0; h < haz.length; h++) {
+          const sg = haz[h];
+          const r2 = segDist(sg, q1[0], q1[1], qv2x, qv2y, 0.1, 0.2);
+          if (r2[0] < 21.2 && me.shield <= r2[1] + 0.03) sc2 -= (P.dodgeMid - r2[1] * 8000) * cautious;
+          else if (r2[0] < 34 && me.shield <= r2[1] + 0.05) sc2 -= (34 - r2[0]) * (34 - r2[0]) * 10 * cautious;
+          const r3 = segDist(sg, q2[0], q2[1], qv3x, qv3y, 0.2, 0.3);
+          if (r3[0] < 21.5 && me.shield <= r3[1] + 0.03) sc2 -= 28000 * cautious;
+          else if (r3[0] < 30 && me.shield <= r3[1] + 0.05) sc2 -= (30 - r3[0]) * (30 - r3[0]) * 4.5 * cautious;
+        }
+        if (sc2 > best2Sc) {
+          best2Sc = sc2;
+          bestDx = d1x;
+          bestDy = d1y;
+        }
+      }
+    }
+  }
   const ml = hypot(bestDx, bestDy);
   if (ml > 1) { bestDx /= ml; bestDy /= ml; }
   m.ldx = bestDx;

@@ -2,10 +2,11 @@
 
 All tests run on Judy's exact unmodified engine (`vendor/ricochet-arena`, commit `17e897e`: corner spawns, 60s no-damage draw rule, 3-ring walls, distance-scaled 3–10s buffs).
 
-## Current Master (`bot.js` — `gen10_multi_hyp_aim`)
-- **Size**: `36.3 KiB` / `128 KiB` limit
-- **Speed**: `~0.76–1.18 ms` avg turn (`< 63 ms` max / `600 ms` limit)
-- **Progression Benchmark (100 games each, seeds `6000–6049` × 2 sides; Judy bots seeds `7000–7049` × 2 sides)**:
+## Current Master (`bot.js` — `gen11_2step_emergency`)
+- **Size**: `38.6 KiB` / `128 KiB` limit
+- **Speed**: `~0.80–1.18 ms` avg turn (`< 63 ms` max / `600 ms` limit)
+- **Upgrade over `gen10`**: Emergency 2-step branching dodge (`0.1s` dir A → `0.2s` dir B) triggered only when every single-step move takes a hard hit (`bestSc < -8000`) — **+14 Elo (51.94%, 93.8% conf across 720 games, `33 WW` vs `22 LL`)**.
+- **Progression Benchmark (`gen10` base, 100 games each)**:
 
 | Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
 |---|---|---|---|---|---|
@@ -105,3 +106,9 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p7_peek_cover` | `gen10` | 70 | 22-21-27 | 50.7% | Ptnml `[1,1,30,2,1]` | -2.29 | **REJECTED** (+5 Elo) | Neutral / rare trigger |
 | 2026-12-15 | `p7_rollout_24ang` | `gen10` | 292 | 100-97-95 | 50.5% | Ptnml `[19,24,57,27,19]` | -2.46 | **REJECTED** (+4 Elo) | 16 angles + bullet perps + goal angle already saturated |
 | 2026-12-15 | `p7_prism_extras` | `gen10` | 78 | 26-31-21 | 46.8% | Ptnml `[3,10,17,7,2]` | -2.31 | **REJECTED** (-22 Elo) | Explicit `±0.12/±0.24` offsets fired off-center Prism rays too eagerly |
+| 2026-12-15 | `p8_waypoint_los` | `gen10` | 162 | 50-51-61 | 49.7% | Ptnml `[9,12,36,19,5]` | -2.33 | **REJECTED** (-2 Elo) | Neutral |
+| 2026-12-15 | **`p8_2step_emergency`** | `gen10` | 720 | **247-219-254** | **51.9%** | Ptnml `[22,54,191,60,33]` | — | **PROMOTED (+14 Elo, 93.8% conf, p=0.062)** | Emergency 2-step turn (`bestSc < -8000`) across 2 independent runs (320g 52.7% + 400g 51.4%) -> **`gen11_2step_emergency`** |
+| 2026-12-15 | `p8_2step_v2` | `gen10` | 48 | 8-16-24 | 41.7% | Ptnml `[1,8,14,0,1]` | -2.77 | **REJECTED** (-58 Elo) | Triggering at `-5000` + mixing nav cost into `sc1` overrode good 1-step dodges |
+| 2026-12-15 | `p8_prism_vhaz` | `gen10` | 86 | 27-32-27 | 47.1% | Ptnml `[5,8,19,9,2]` | -2.21 | **REJECTED** (-20 Elo) | Predictive 3-ray `vHaz` over-penalized movement before shots fired |
+| 2026-12-15 | `p8_aim_5slot` | `gen10` | 138 | 47-52-39 | 48.2% | Ptnml `[12,7,31,12,7]` | -2.24 | **REJECTED** (-13 Elo) | `gen9`'s 3-slot `±0.042` beats 5-slot `±0.032/±0.064` |
+| 2026-12-15 | `p8_foe_ice_punish` | `gen10` | 48 | 18-19-11 | 49.0% | Ptnml `[0,1,23,0,0]` | -12.62 | **REJECTED** (-7 Elo) | Too rare |
