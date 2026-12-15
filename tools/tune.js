@@ -3,13 +3,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const { Worker, isMainThread, parentPort, workerData } = require("node:worker_threads");
-const { arena, game, resolveBotPath, loadBot, fastView } = require("./engine-loader");
+const { arena, game, resolveBotPath, fastView } = require("./engine-loader");
 
 const PARAM_RE = /\/\*PARAMS\*\/([\s\S]*?)\/\*END_PARAMS\*\//;
 
 function extractParams(code) {
   const m = code.match(PARAM_RE);
-  if (!m) throw new Error("No /*PARAMS*/.../*END_PARAMS*/ block found in bot.js");
+  if (!m) throw new Error("No /*PARAMS*/.../*END_PARAMS*/ block found");
   return JSON.parse(m[1]);
 }
 
@@ -36,87 +36,78 @@ function playMatch(fnA, fnB, seed, flipped, maxSteps) {
     if (g.step(actions)) {
       const h0 = g.p[0].hp, h1 = g.p[1].hp;
       const win = h0 > 0 && h1 === 0 ? 1 : h1 > 0 && h0 === 0 ? 0 : 0.5;
-      return win + 0.0015 * (h0 - h1);
+      return win + 0.0008 * (h0 - h1);
     }
   }
-  return 0.5 + 0.001 * (g.p[0].hp - g.p[1].hp);
+  return 0.5 + 0.0005 * (g.p[0].hp - g.p[1].hp);
 }
 
 if (!isMainThread) {
-  const { botCode, oppCodes, jobs, maxSteps } = workerData;
-  const fnA = compileBot(botCode);
+  const { codePlus, codeMinus, oppCodes, jobs, maxSteps } = workerData;
+  const fnPlus = compileBot(codePlus);
+  const fnMinus = codeMinus ? compileBot(codeMinus) : null;
   const oppFns = oppCodes.map(compileBot);
-  let sum = 0;
+  let sumPlus = 0, countPlus = 0;
+  let sumMinus = 0, countMinus = 0;
   for (const job of jobs) {
-    sum += playMatch(fnA, oppFns[job.oppIdx], job.seed, job.flipped, maxSteps);
+    if (job.kind === "h2h") {
+      // Direct Stockfish-style s+ vs s- head-to-head on paired seeds!
+      const s = playMatch(fnPlus, fnMinus, job.seed, job.flipped, maxSteps);
+      sumPlus += s;
+      sumMinus += 1 - s;
+      countPlus++;
+      countMinus++;
+    } else if (job.kind === "plus") {
+      sumPlus += playMatch(fnPlus, oppFns[job.oppIdx], job.seed, job.flipped, maxSteps);
+      countPlus++;
+    } else {
+      sumMinus += playMatch(fnMinus, oppFns[job.oppIdx], job.seed, job.flipped, maxSteps);
+      countMinus++;
+    }
   }
-  parentPort.postMessage({ sum, count: jobs.length });
+  parentPort.postMessage({ sumPlus, countPlus, sumMinus, countMinus });
 } else {
   const args = process.argv.slice(2);
-  let iters = 50;
-  let seedsPerIter = 8;
-  let valSeeds = 24;
-  let numWorkers = Math.min(os.cpus().length, 32);
+  let iters = 120;
+  let pairsPerIter = 16; // 16 pairs = 32 h2h games + optional gauntlet games
+  let oppPairsPerIter = 4; // 4 pairs = 8 games per extra opp for s+ and s-
+  let valPairs = 24;
+  let numWorkers = Math.min(os.cpus().length, 8);
   let maxSteps = 2000;
   let botPath = path.resolve(__dirname, "..", "bot.js");
+  let outPath = path.resolve(__dirname, "..", "bots", "spsa_tuned.js");
+  let oppArg = "";
+  let h2hOnly = false;
 
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--iters") iters = +args[++i];
-    else if (args[i] === "--seeds") seedsPerIter = +args[++i];
-    else if (args[i] === "--val-seeds") valSeeds = +args[++i];
+    else if (args[i] === "--pairs") pairsPerIter = +args[++i];
+    else if (args[i] === "--opp-pairs") oppPairsPerIter = +args[++i];
+    else if (args[i] === "--val-pairs") valPairs = +args[++i];
     else if (args[i] === "--workers") numWorkers = +args[++i];
     else if (args[i] === "--max-steps") maxSteps = +args[++i];
     else if (args[i] === "--bot") botPath = resolveBotPath(args[++i]);
+    else if (args[i] === "--out") outPath = path.resolve(args[++i]);
+    else if (args[i] === "--opps") oppArg = args[++i];
+    else if (args[i] === "--h2h-only") h2hOnly = true;
   }
 
-  const botsDir = path.resolve(__dirname, "..", "bots");
-  const oppPaths = fs
-    .readdirSync(botsDir)
-    .filter((f) => f.endsWith(".js"))
-    .map((f) => path.join(botsDir, f));
+  const oppPaths = oppArg
+    ? oppArg.split(",").filter(Boolean).map(resolveBotPath)
+    : [];
   const oppCodes = oppPaths.map((p) => fs.readFileSync(p, "utf8"));
   const baseCode = fs.readFileSync(botPath, "utf8");
-  let bestParams = extractParams(baseCode);
-  let curParams = { ...bestParams };
+  const initParams = extractParams(baseCode);
+  let curParams = { ...initParams };
+  let bestParams = { ...initParams };
 
-  const keys = Object.keys(bestParams);
+  const keys = Object.keys(initParams);
   const scales = {};
   const bounds = {};
   for (const k of keys) {
-    const v = bestParams[k];
-    scales[k] = Math.max(Math.abs(v) * 0.12, 0.05);
-    bounds[k] = [v * 0.25, v * 2.5];
-  }
-
-  async function evaluate(params, seedList, extraOppCodes) {
-    const code = injectParams(baseCode, params);
-    const allOpps = extraOppCodes ? [...oppCodes, ...extraOppCodes] : oppCodes;
-    const jobs = [];
-    for (let o = 0; o < allOpps.length; o++) {
-      for (const seed of seedList) {
-        jobs.push({ oppIdx: o, seed, flipped: false });
-        jobs.push({ oppIdx: o, seed, flipped: true });
-      }
-    }
-    const chunks = Array.from({ length: Math.max(1, numWorkers) }, () => []);
-    jobs.forEach((j, idx) => chunks[idx % chunks.length].push(j));
-    const parts = await Promise.all(
-      chunks
-        .filter((c) => c.length > 0)
-        .map(
-          (chunk) =>
-            new Promise((resolve, reject) => {
-              const w = new Worker(__filename, {
-                workerData: { botCode: code, oppCodes: allOpps, jobs: chunk, maxSteps },
-              });
-              w.on("message", resolve);
-              w.on("error", reject);
-            }),
-        ),
-    );
-    let sum = 0, count = 0;
-    for (const p of parts) { sum += p.sum; count += p.count; }
-    return sum / count;
+    const v = initParams[k];
+    scales[k] = Math.max(Math.abs(v) * 0.10, 0.04);
+    bounds[k] = [v * 0.35, v * 2.2];
   }
 
   function clampParams(p) {
@@ -129,6 +120,34 @@ if (!isMainThread) {
     return out;
   }
 
+  async function runBatch(codePlus, codeMinus, jobs) {
+    const chunks = Array.from({ length: Math.max(1, numWorkers) }, () => []);
+    jobs.forEach((j, idx) => chunks[idx % chunks.length].push(j));
+    const parts = await Promise.all(
+      chunks
+        .filter((c) => c.length > 0)
+        .map(
+          (chunk) =>
+            new Promise((resolve, reject) => {
+              const w = new Worker(__filename, {
+                workerData: { codePlus, codeMinus, oppCodes, jobs: chunk, maxSteps },
+              });
+              w.on("message", resolve);
+              w.on("error", reject);
+            }),
+        ),
+    );
+    let sumPlus = 0, countPlus = 0, sumMinus = 0, countMinus = 0;
+    for (const p of parts) {
+      sumPlus += p.sumPlus; countPlus += p.countPlus;
+      sumMinus += p.sumMinus; countMinus += p.countMinus;
+    }
+    return {
+      sPlus: countPlus ? sumPlus / countPlus : 0.5,
+      sMinus: countMinus ? sumMinus / countMinus : 0.5,
+    };
+  }
+
   let rngState = 20261215;
   function rand() {
     rngState = (Math.imul(rngState, 1664525) + 1013904223) >>> 0;
@@ -136,14 +155,36 @@ if (!isMainThread) {
   }
 
   (async () => {
-    const valSeedList = Array.from({ length: valSeeds }, (_, i) => 5000 + i);
-    console.log(`SPSA Tuner: ${keys.length} params, ${oppPaths.length} opponents (${oppPaths.map((p) => path.basename(p)).join(", ")}), ${numWorkers} workers`);
-    let bestValScore = await evaluate(bestParams, valSeedList);
-    console.log(`Initial validation score: ${(bestValScore * 100).toFixed(2)}%`);
+    const t0 = performance.now();
+    console.log(
+      `Stockfish-Style SPSA Tuner: ${keys.length} params | ${iters} iters | ${pairsPerIter} h2h pairs/iter | opps=[${oppPaths.map((p) => path.basename(p)).join(", ")}] | ${numWorkers} workers`,
+    );
+    console.log(`Base: ${botPath} -> Output: ${outPath}`);
+
+    const valOpps = oppCodes.length > 0 ? oppCodes : [baseCode];
+    const evalVal = async (params) => {
+      const code = injectParams(baseCode, params);
+      const jobs = [];
+      for (let s = 0; s < valPairs; s++) {
+        const seed = 35000 + s;
+        jobs.push({ kind: "h2h", seed, flipped: false });
+        jobs.push({ kind: "h2h", seed, flipped: true });
+        for (let o = 0; o < oppCodes.length; o++) {
+          jobs.push({ kind: "plus", oppIdx: o, seed, flipped: false });
+          jobs.push({ kind: "plus", oppIdx: o, seed, flipped: true });
+        }
+      }
+      const res = await runBatch(code, baseCode, jobs);
+      return res.sPlus;
+    };
+
+    let bestValScore = await evalVal(bestParams);
+    console.log(`Initial validation score (vs base + opps): ${(bestValScore * 100).toFixed(2)}%`);
 
     for (let it = 1; it <= iters; it++) {
-      const ck = 1.0 / Math.pow(it + 2, 0.15);
-      const ak = 0.85 / Math.pow(it + 3, 0.55);
+      // Standard Spall/Stockfish SPSA step schedules
+      const ck = 1.0 / Math.pow(it + 10, 0.101);
+      const ak = 0.55 / Math.pow(it + 10, 0.602);
       const delta = {};
       const pPlus = {};
       const pMinus = {};
@@ -156,39 +197,61 @@ if (!isMainThread) {
       const cPlus = clampParams(pPlus);
       const cMinus = clampParams(pMinus);
 
-      const batchSeeds = Array.from({ length: seedsPerIter }, (_, i) => 1000 + it * 31 + i);
-      const champCode = injectParams(baseCode, bestParams);
-      const [sPlus, sMinus] = await Promise.all([
-        evaluate(cPlus, batchSeeds, [champCode]),
-        evaluate(cMinus, batchSeeds, [champCode]),
-      ]);
+      const jobs = [];
+      const baseSeed = 40000 + it * 97;
+      for (let i = 0; i < pairsPerIter; i++) {
+        jobs.push({ kind: "h2h", seed: baseSeed + i, flipped: false });
+        jobs.push({ kind: "h2h", seed: baseSeed + i, flipped: true });
+      }
+      if (!h2hOnly && oppCodes.length > 0) {
+        for (let o = 0; o < oppCodes.length; o++) {
+          for (let i = 0; i < oppPairsPerIter; i++) {
+            const sd = baseSeed + 50 + o * 17 + i;
+            jobs.push({ kind: "plus", oppIdx: o, seed: sd, flipped: false });
+            jobs.push({ kind: "plus", oppIdx: o, seed: sd, flipped: true });
+            jobs.push({ kind: "minus", oppIdx: o, seed: sd, flipped: false });
+            jobs.push({ kind: "minus", oppIdx: o, seed: sd, flipped: true });
+          }
+        }
+      }
 
+      const { sPlus, sMinus } = await runBatch(injectParams(baseCode, cPlus), injectParams(baseCode, cMinus), jobs);
       const diff = sPlus - sMinus;
       const next = {};
       for (const k of keys) {
-        const grad = diff / (2 * ck * delta[k]);
-        next[k] = curParams[k] + ak * scales[k] * Math.max(-2, Math.min(2, grad * 4));
+        const step = Math.max(-1.5, Math.min(1.5, (diff / (2 * ck * delta[k])) * 3.0));
+        next[k] = curParams[k] + ak * scales[k] * step;
       }
       curParams = clampParams(next);
 
-      console.log(`Iter ${it}/${iters}: s+=${(sPlus * 100).toFixed(2)}% s-=${(sMinus * 100).toFixed(2)}% diff=${(diff * 100).toFixed(2)}%`);
+      if (it % 5 === 0 || it === 1 || it === iters) {
+        const el = ((performance.now() - t0) / 1000).toFixed(0);
+        console.log(
+          `[Iter ${String(it).padStart(3)}/${iters} | ${el}s] s+=${(sPlus * 100).toFixed(2)}% s-=${(sMinus * 100).toFixed(2)}% diff=${(diff * 100).toFixed(2)}%`,
+        );
+      }
 
-      if (it % 5 === 0 || it === iters) {
-        const cand = sPlus >= sMinus ? cPlus : cMinus;
-        const valCur = await evaluate(curParams, valSeedList);
-        const valCand = await evaluate(cand, valSeedList);
-        const bestHere = valCur >= valCand ? curParams : cand;
-        const scoreHere = Math.max(valCur, valCand);
-        console.log(`  [Val] cur=${(valCur * 100).toFixed(2)}% cand=${(valCand * 100).toFixed(2)}% (best=${(bestValScore * 100).toFixed(2)}%)`);
-        if (scoreHere > bestValScore + 0.002) {
-          bestValScore = scoreHere;
-          bestParams = { ...bestHere };
-          curParams = { ...bestHere };
-          fs.writeFileSync(botPath, injectParams(baseCode, bestParams), "utf8");
-          console.log(`  >>> NEW CHAMPION saved to ${path.basename(botPath)}! Val score: ${(bestValScore * 100).toFixed(2)}%`);
+      if (it % 20 === 0 || it === iters) {
+        const valCur = await evalVal(curParams);
+        fs.writeFileSync(outPath, injectParams(baseCode, curParams), "utf8");
+        console.log(`  [Checkpoint @ ${it}] val=${(valCur * 100).toFixed(2)}% (best=${(bestValScore * 100).toFixed(2)}%) -> saved ${path.basename(outPath)}`);
+        if (valCur > bestValScore) {
+          bestValScore = valCur;
+          bestParams = { ...curParams };
+          fs.writeFileSync(outPath.replace(/\.js$/, "_best.js"), injectParams(baseCode, bestParams), "utf8");
         }
       }
     }
-    console.log(`Done! Final best validation score: ${(bestValScore * 100).toFixed(2)}%`);
+
+    // Print top parameter changes
+    const changes = keys
+      .map((k) => ({ k, old: initParams[k], cur: curParams[k], pct: ((curParams[k] - initParams[k]) / (Math.abs(initParams[k]) || 1)) * 100 }))
+      .sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct))
+      .slice(0, 12);
+    console.log("\nTop 12 SPSA parameter shifts (final):");
+    for (const c of changes) {
+      console.log(`  ${c.k.padEnd(20)}: ${String(c.old).padStart(8)} -> ${String(c.cur).padStart(8)} (${c.pct >= 0 ? "+" : ""}${c.pct.toFixed(1)}%)`);
+    }
+    console.log(`Done! Saved final to ${outPath}`);
   })();
 }
