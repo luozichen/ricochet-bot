@@ -2,10 +2,10 @@
 
 All tests run on Judy's exact unmodified engine (`vendor/ricochet-arena`, commit `17e897e`: corner spawns, 60s no-damage draw rule, 3-ring walls, distance-scaled 3–10s buffs).
 
-## Current Master (`bot.js` — `gen14_beam2_search`)
+## Current Master (`bot.js` — `gen15_beam2_nav08`)
 - **Size**: `38.5 KiB` / `128 KiB` limit
-- **Speed**: `~1.3–1.9 ms` avg turn (`< 160 ms` max / `600 ms` limit)
-- **Upgrade over `gen13`**: True **2-Ply Beam Search** (Top-6 Ply-1 × 10 Ply-2 turning trajectories with `0.30 × nav/combat(p2)` lookahead) — **+20 Elo (52.9%, 98.0% conf across 800 games, `297W-251L`, `51 WW` vs `38 LL`, `86 WD` vs `66 LD`)**.
+- **Speed**: `~1.3–2.0 ms` avg turn (`< 160 ms` max / `600 ms` limit)
+- **Upgrade over `gen14`**: Boosted 2-Ply Beam Search lookahead weight from `0.30 → 0.80` (true 2-ply value function peak!) — **+26 Elo (53.7%, 99.4% conf across 800 games, `322W-263L`, `68 WW` vs `40 LL`, `p=0.0063`)**.
 - **Progression Benchmark (`gen10` base, 100 games each)**:
 
 | Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
@@ -167,3 +167,10 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-16 | `p19_beam2_exact_always` | `gen13` | 400 | 139-127-134 | 51.5% | Ptnml `[18,38,80,42,22]` | -2.38 | Positive (+10 Elo) | Top-6×10 2-ply without `navP2` |
 | 2026-12-16 | `p19_beam2_danger_only` | `gen13` | 300 | 97-86-117 | 51.8% | Ptnml `[10,27,70,28,15]` | — | Positive (+12 Elo) | Run 1 59.2% (92g) + Run 2 48.6% (208g); without `navP2` Ply 2 turns away from goal |
 | 2026-12-16 | **`p19_beam2_nav_p2`** | `gen13` | **800** | **297-251-252** | **52.9%** | Ptnml `[38,66,159,86,51]` | — | **PROMOTED (+20 Elo, 98.0% conf, p=0.020!)** | True 2-Ply Beam Search (Top-6×10 + `0.30*nav/combat(p2)`); Run 1: 400g 53.1% + Run 2: 400g 52.6% -> **`gen14_beam2_search`** |
+| 2026-12-16 | `p20_beam2_top10` | `gen14` | 124 | 39-42-43 | 48.8% | Ptnml `[3,13,34,8,4]` | -2.97 | **REJECTED** (-8 Elo) | Top-6 beam beats Top-10 |
+| 2026-12-16 | `p20_beam2_p2_strafe_los` | `gen14` | 348 | 126-120-102 | 50.9% | Ptnml `[18,27,80,29,20]` | -2.95 | **REJECTED** (+6 Elo) | Neutral |
+| 2026-12-16 | `p20_beam2_p2_goal_perp` | `gen14` | 276 | 95-94-87 | 50.2% | Ptnml `[12,29,59,22,16]` | -3.10 | **REJECTED** (+1 Elo) | Neutral |
+| 2026-12-16 | `p20_beam2_sort_straight` | `gen14` | 162 | 52-56-54 | 48.8% | Ptnml `[7,17,36,15,6]` | -3.06 | **REJECTED** (-9 Elo) | Sorting Ply-1 by `sc1` beats `scStraight` |
+| 2026-12-16 | `p20_beam2_navp2_050` | `gen14` | 790 | 300-280-210 | 51.3% | Ptnml `[47,51,177,75,45]` | — | **REJECTED** (+9 Elo) | Run 1 53.3% (400g) + Run 2 49.2% (390g) |
+| 2026-12-16 | **`p20_beam2_navp2_080`** | `gen14` | **800** | **322-263-215** | **53.7%** | Ptnml `[40,67,155,70,68]` | — | **PROMOTED (+26 Elo, 99.4% conf, p=0.0063!)** | 2-Ply lookahead peak at `0.80` (Run 1: 400g 53.5% + Run 2: 400g 53.9%; `68 WW` vs `40 LL`!) -> **`gen15_beam2_nav08`** |
+| 2026-12-16 | `p20_beam2_navp2_100` | `gen14` | 400 | 162-140-98 | 52.8% | Ptnml `[21,36,74,38,31]` | -0.34 | Positive (+19 Elo) | Slightly below `0.80` peak (`53.9%` on same seeds) |

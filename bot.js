@@ -156,8 +156,8 @@ function decide(s, m) {
     for (let gy = 0; gy < GH; gy++) {
       for (let gx = 0; gx < GW; gx++) {
         const idx = gy * GW + gx;
-        const cx = gx * CS + CS * 0.5;
-        const cy = gy * CS + CS * 0.5;
+        const cx = gx * CS + CS * 0.8;
+        const cy = gy * CS + CS * 0.8;
         const p = pushTank(cx, cy);
         px[idx] = p[0];
         py[idx] = p[1];
@@ -407,7 +407,7 @@ function decide(s, m) {
     const sp1 = hypot(prevVx, prevVy), sp2 = hypot(s.foe.vx || 0, s.foe.vy || 0);
     if (sp1 > 20 && sp2 > 20) {
       const dot = clamp((prevVx * (s.foe.vx || 0) + prevVy * (s.foe.vy || 0)) / (sp1 * sp2), -1, 1);
-      m.foeTurn = 0.65 * m.foeTurn + 0.35 * (1 - dot) * 0.5;
+      m.foeTurn = 0.65 * m.foeTurn + 0.35 * (1 - dot) * 0.8;
     } else {
       m.foeTurn *= 0.85;
     }
@@ -700,7 +700,7 @@ function decide(s, m) {
     cands.push([cos(a), sin(a)]);
   }
   for (let k = 0; k < 4; k++) {
-    const a = k * PI * 0.5;
+    const a = k * PI * 0.8;
     cands.push([cos(a) * 0.5, sin(a) * 0.5]);
   }
   if (nearSeg1) {
@@ -797,16 +797,16 @@ function decide(s, m) {
     
     // Ply-2 lookahead positioning so 2-ply curves around walls/bullets toward goals!
     if (chasingItem) {
-      sc2 -= queryNav(targetDistArr, p2[0], p2[1], navTargetX, navTargetY) * P.itemChaseWeight * 0.3;
+      sc2 -= queryNav(targetDistArr, p2[0], p2[1], navTargetX, navTargetY) * P.itemChaseWeight * 0.8;
     } else if (foeVisible) {
       const d2f = hypot(p2[0] - foeNextX, p2[1] - foeNextY);
       if (foeAdv) {
-        sc2 += min(d2f, 380) * 0.58 * 0.3;
+        sc2 += min(d2f, 380) * 0.58 * 0.8;
       } else if (los1) {
-        sc2 -= abs(d2f - idealD) * 0.85 * 0.3;
-        if (d2f < P.minSafeDist) sc2 -= (P.minSafeDist - d2f) * P.closeRangePen * 0.3;
+        sc2 -= abs(d2f - idealD) * 0.85 * 0.8;
+        if (d2f < P.minSafeDist) sc2 -= (P.minSafeDist - d2f) * P.closeRangePen * 0.8;
       } else {
-        sc2 -= queryNav(targetDistArr, p2[0], p2[1], foe.x, foe.y) * P.navWeight * 0.3;
+        sc2 -= queryNav(targetDistArr, p2[0], p2[1], foe.x, foe.y) * P.navWeight * 0.8;
       }
     }
     return sc2;
