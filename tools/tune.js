@@ -77,6 +77,7 @@ if (!isMainThread) {
   let botPath = path.resolve(__dirname, "..", "bot.js");
   let outPath = path.resolve(__dirname, "..", "bots", "spsa_tuned.js");
   let oppArg = "";
+  let onlyArg = "";
   let h2hOnly = false;
 
   for (let i = 0; i < args.length; i++) {
@@ -89,6 +90,7 @@ if (!isMainThread) {
     else if (args[i] === "--bot") botPath = resolveBotPath(args[++i]);
     else if (args[i] === "--out") outPath = path.resolve(args[++i]);
     else if (args[i] === "--opps") oppArg = args[++i];
+    else if (args[i] === "--only") onlyArg = args[++i];
     else if (args[i] === "--h2h-only") h2hOnly = true;
   }
 
@@ -101,7 +103,10 @@ if (!isMainThread) {
   let curParams = { ...initParams };
   let bestParams = { ...initParams };
 
-  const keys = Object.keys(initParams);
+  const onlySet = onlyArg ? new Set(onlyArg.split(",").filter(Boolean)) : null;
+  const keys = Object.keys(initParams).filter(
+    (k) => typeof initParams[k] === "number" && (!onlySet || onlySet.has(k)),
+  );
   const scales = {};
   const bounds = {};
   for (const k of keys) {
@@ -111,7 +116,7 @@ if (!isMainThread) {
   }
 
   function clampParams(p) {
-    const out = {};
+    const out = { ...initParams };
     for (const k of keys) {
       const [lo, hi] = bounds[k];
       let v = Math.max(lo, Math.min(hi, p[k]));

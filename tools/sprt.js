@@ -52,7 +52,8 @@ function runGame(fnA, fnB, seed, flipped, maxSteps, strictView) {
   };
 }
 
-// Stockfish Fishtest Pentanomial GLRT LLR + one-sided normal p-value
+// Official Stockfish Fishtest Pentanomial LLR_logistic (exact constrained multinomial MLE via secular root-finding)
+// Ported directly from official-stockfish/fishtest/server/fishtest/stats/LLRcalc.py
 // Buckets: [LL (0.0), LD (0.25), WL/DD (0.5), WD (0.75), WW (1.0)]
 const BUCKET_SCORES = [0.0, 0.25, 0.5, 0.75, 1.0];
 
@@ -67,27 +68,76 @@ function erfcApprox(x) {
   return x >= 0 ? r : 2 - r;
 }
 
+// Solve sum_i (p_i * a_i) / (1 + x * a_i) = 0 via bisection (exact equivalent of scipy.optimize.brentq in LLRcalc.py)
+function secularSolve(a, p) {
+  let v = a[0], w = a[0];
+  for (let i = 1; i < a.length; i++) {
+    if (a[i] < v) v = a[i];
+    if (a[i] > w) w = a[i];
+  }
+  if (v * w >= 0) return 0;
+  const eps = 1e-9;
+  let lo = -1 / w + eps;
+  let hi = -1 / v - eps;
+  const f = (x) => {
+    let s = 0;
+    for (let i = 0; i < a.length; i++) s += (p[i] * a[i]) / (1 + x * a[i]);
+    return s;
+  };
+  let flo = f(lo);
+  for (let iter = 0; iter < 80; iter++) {
+    const mid = 0.5 * (lo + hi);
+    const fmid = f(mid);
+    if (Math.abs(fmid) < 1e-12 || hi - lo < 1e-12) return mid;
+    if ((flo > 0 && fmid > 0) || (flo < 0 && fmid < 0)) {
+      lo = mid; flo = fmid;
+    } else {
+      hi = mid;
+    }
+  }
+  return 0.5 * (lo + hi);
+}
+
+// Exact constrained multinomial MLE for discrete distribution with expected value s (LLRcalc.py MLE_expected)
+function mleExpected(pHat, s) {
+  const a = BUCKET_SCORES.map((v) => v - s);
+  const x = secularSolve(a, pHat);
+  return pHat.map((pi, i) => pi / (1 + x * a[i]));
+}
+
 function pentanomialStats(penta, mu0, mu1) {
-  const N = penta[0] + penta[1] + penta[2] + penta[3] + penta[4];
-  if (N < 2) return { N, mu: 0.5, llr: 0, pVal: 1.0, elo: 0 };
+  const rawN = penta[0] + penta[1] + penta[2] + penta[3] + penta[4];
+  if (rawN < 2) return { N: rawN, mu: 0.5, llr: 0, pVal: 1.0, elo: 0 };
+
+  // Official Fishtest regularize(): replace 0 buckets with 1e-3 so support straddles s0/s1
+  const reg = penta.map((c) => (c === 0 ? 1e-3 : c));
+  const Nreg = reg[0] + reg[1] + reg[2] + reg[3] + reg[4];
+  const pHat = reg.map((c) => c / Nreg);
+
+  const p0 = mleExpected(pHat, mu0);
+  const p1 = mleExpected(pHat, mu1);
+  let llrPerPair = 0;
+  for (let i = 0; i < 5; i++) {
+    llrPerPair += pHat[i] * (Math.log(p1[i]) - Math.log(p0[i]));
+  }
+  const llr = Nreg * llrPerPair;
+
+  // Empirical mean, variance, one-sided normal p-value, and logistic Elo
   let sum = 0;
   for (let i = 0; i < 5; i++) sum += penta[i] * BUCKET_SCORES[i];
-  const mu = sum / N;
+  const mu = sum / rawN;
   let vSum = 0;
   for (let i = 0; i < 5; i++) {
     const d = BUCKET_SCORES[i] - mu;
     vSum += penta[i] * d * d;
   }
-  // Bayesian variance regularization (4 pseudo-pairs) prevents low-variance early-stop glitches
-  const varP = Math.max((vSum + 0.25) / (N + 4), 0.005);
-  // Fishtest Pentanomial GLRT LLR
-  const llr = 0.5 * N * Math.log((varP + (mu - mu0) ** 2) / (varP + (mu - mu1) ** 2));
-  const se = Math.sqrt(varP / N);
+  const varP = Math.max(vSum / rawN, 1e-6);
+  const se = Math.sqrt(varP / rawN);
   const z = (mu - mu0) / se;
   const pVal = 0.5 * erfcApprox(z / Math.SQRT2);
   const clampedMu = Math.max(0.01, Math.min(0.99, mu));
   const elo = Math.round(-400 * Math.log10(1 / clampedMu - 1));
-  return { N, mu, llr, pVal, elo };
+  return { N: rawN, mu, llr, pVal, elo };
 }
 
 if (!isMainThread) {
@@ -109,10 +159,11 @@ if (!isMainThread) {
   const pathA = resolveBotPath(args[0]);
   const pathB = resolveBotPath(args[1]);
   let mu0 = 0.50;
-  let mu1 = 0.56; // ~+42 Elo target
+  let mu1 = 0.535; // ~+24.4 Elo target (strict Stockfish-grade: catches real +15-25 Elo gains & eliminates 80g false positives!)
   let alpha = 0.05;
   let beta = 0.05;
-  let maxPairs = 240;
+  let minPairs = 80; // 160 games minimum before early stopping
+  let maxPairs = 600; // 1,200 games max so every patch reaches a decisive LLR
   let startSeed = 1000;
   let numWorkers = Math.min(os.cpus().length, 32);
   let maxSteps = 2400;
@@ -123,7 +174,8 @@ if (!isMainThread) {
     else if (args[i] === "--p1") mu1 = +args[++i];
     else if (args[i] === "--alpha") alpha = +args[++i];
     else if (args[i] === "--beta") beta = +args[++i];
-    else if (args[i] === "--max-pairs") maxPairs = +args[++i];
+    else if (args[i] === "--min-pairs") minPairs = +args[++i];
+    else if (args[i] === "--max-pairs" || args[i] === "--maxPairs") maxPairs = +args[++i];
     else if (args[i] === "--start") startSeed = +args[++i];
     else if (args[i] === "--workers") numWorkers = +args[++i];
     else if (args[i] === "--max-steps") maxSteps = +args[++i];
@@ -210,10 +262,10 @@ if (!isMainThread) {
       penta[pts]++;
 
       const st = pentanomialStats(penta, mu0, mu1);
-      // Require at least 40 pairs (80 games) before early stopping so pentanomial variance is stable
-      const canStop = pairsDone >= 40;
+      // Require at least minPairs (default 80 pairs = 160 games) before early stopping
+      const canStop = pairsDone >= minPairs;
 
-      if (pairsDone % 8 === 0 || (canStop && (st.llr >= upper || st.llr <= lower)) || pairsDone >= maxPairs) {
+      if (pairsDone % 20 === 0 || (canStop && (st.llr >= upper || st.llr <= lower)) || pairsDone >= maxPairs) {
         console.log(
           `[Pairs ${String(pairsDone).padStart(3)} | G ${String(pairsDone * 2).padStart(3)}] W-L-D:${wA}-${wB}-${draws + stalls} (${(st.mu * 100).toFixed(1)}%) | Ptnml:[${penta.join(",")}] | LLR:${st.llr.toFixed(2)} [${lower.toFixed(2)},${upper.toFixed(2)}] | p=${st.pVal.toFixed(3)}`,
         );
