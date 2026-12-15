@@ -1,46 +1,45 @@
-// Ricochet Arena Bot — Exact-Physics Tactical Engine (v5)
-// Standalone, deterministic, zero external dependencies.
+// Mountain C: Spawn-Cycle & Center Controller — controls 5s item spawns, maximizes 10s buff durations, engages with stacked buffs
 function decide(s, m) {
   "use strict";
 
   // === Tunable Strategy Weights (auto-tunable via dev/tune.js) ===
   const P = /*PARAMS*/{
-    "itemPower": 185,
-    "itemShield": 195,
-    "itemPrism": 170,
-    "itemCloak": 60,
-    "itemDistScale": 0.65,
-    "itemDenyBonus": 72,
-    "itemChaseWeight": 1.78,
-    "itemPickupBonus": 470,
-    "itemDistDecay": 0.34,
-    "idealDist": 128,
-    "idealDistAdv": 92,
-    "idealDistDef": 205,
-    "minSafeDist": 70,
-    "closeRangePen": 5.2,
-    "strafeWeight": 2.9,
-    "navWeight": 1.95,
-    "losReadyBonus": 54,
-    "coverOnCdBonus": 48,
+    "itemPower": 210,
+    "itemShield": 215,
+    "itemPrism": 195,
+    "itemCloak": 110,
+    "itemDistScale": 1.15,
+    "itemDenyBonus": 105,
+    "itemChaseWeight": 2.35,
+    "itemPickupBonus": 520,
+    "itemDistDecay": 0.28,
+    "idealDist": 240,
+    "idealDistAdv": 105,
+    "idealDistDef": 350,
+    "minSafeDist": 76,
+    "closeRangePen": 5.5,
+    "strafeWeight": 2.8,
+    "navWeight": 1.75,
+    "losReadyBonus": 45,
+    "coverOnCdBonus": 65,
     "dodgeUrgent": 780000,
     "dodgeMid": 125000,
     "dodgeSoft": 26,
-    "vHazWeight": 1.3,
+    "vHazWeight": 1.35,
     "lavaPen": 3000,
     "stormPenReady": 540,
     "stormPenCd": 150,
     "icePenDanger": 660,
     "icePenSafe": 170,
-    "wallMarginPen": 3.0,
+    "wallMarginPen": 3.2,
     "stuckPen": 38,
-    "momentumWeight": 3.2,
-    "fireThreshNorm": 162,
-    "fireThreshBuff": 102,
-    "fireThreshStale": 95,
-    "cloakFireThresh": 600,
-    "minShotDist": 50,
-    "killModeItemScale": 0.18
+    "momentumWeight": 3.0,
+    "fireThreshNorm": 195,
+    "fireThreshBuff": 100,
+    "fireThreshStale": 105,
+    "cloakFireThresh": 650,
+    "minShotDist": 52,
+    "killModeItemScale": 0.22
   }/*END_PARAMS*/;
 
   const W = s.W || 960;
@@ -607,7 +606,12 @@ function decide(s, m) {
 
   let navTargetX = foe.x, navTargetY = foe.y;
   let chasingItem = false;
-  if (bestItem && bestItemScore > 12) {
+  const timeToSpawn = 5 - (s.t % 5);
+  const myBuffCount = (me.shield > 0.5 ? 1 : 0) + (me.power > 0.5 ? 1 : 0) + (me.prism > 0.5 ? 1 : 0);
+  const foeBuffCount = (foe.shield > 0.5 ? 1 : 0) + (foe.power > 0.5 ? 1 : 0) + (foe.prism > 0.5 ? 1 : 0);
+  const stagingCenter = !bestItem && myBuffCount < 2 && (items.length === 0 || timeToSpawn < 1.8);
+
+  if (bestItem && bestItemScore > 8) {
     chasingItem = true;
     navTargetX = bestItem.x;
     navTargetY = bestItem.y;
@@ -615,6 +619,16 @@ function decide(s, m) {
     if (itCell !== m.lastItCell || meSh !== m.lastItSh) {
       m.lastItCell = itCell; m.lastItSh = meSh;
       runDijkstra(itCell, m.distBuf, meSh);
+    }
+  } else if (stagingCenter) {
+    // Hold central map control on the side away from foe right before 5s spawn wave!
+    chasingItem = true;
+    navTargetX = foe.x < W * 0.5 ? 560 : 400;
+    navTargetY = foe.y < H * 0.5 ? 310 : 230;
+    const cCell = nearestCell(navTargetX, navTargetY);
+    if (cCell !== m.lastItCell || meSh !== m.lastItSh) {
+      m.lastItCell = cCell; m.lastItSh = meSh;
+      runDijkstra(cCell, m.distBuf, meSh);
     }
   }
   const targetDistArr = chasingItem ? m.distBuf : m.foeDistBuf;
@@ -680,8 +694,8 @@ function decide(s, m) {
   const toGoalAng = atan2(navTargetY - me.y, navTargetX - me.x);
   cands.push([cos(toGoalAng), sin(toGoalAng)]);
 
-  const weAdv = me.shield > 0.6 || killMode || (me.power > 0.4 && foe.power <= 0 && foe.shield <= 0) || (me.prism > 0.4 && foe.prism <= 0 && foe.shield <= 0) || foe.zone === "ice" || foe.locked;
-  const foeAdv = (foe.shield > 0.4 && me.shield <= 0) || ((foe.power > 0.4 || foe.prism > 0.4) && me.shield <= 0 && me.power <= 0 && me.prism <= 0);
+  const weAdv = myBuffCount >= 2 || (myBuffCount > foeBuffCount && foe.shield <= 0.1) || me.shield > 1.0;
+  const foeAdv = foeBuffCount > myBuffCount || (foe.shield > 0.3 && me.shield <= 0);
   const idealD = foeAdv ? P.idealDistDef : weAdv ? P.idealDistAdv : P.idealDist;
 
   const strafeDir = ((floor(s.t / 2.1) + (m.side > 0 ? 0 : 1) + floor(m.stale / 20)) & 1) ? 1 : -1;
@@ -991,7 +1005,14 @@ function decide(s, m) {
     }
 
     const closeOk = dFoe >= P.minShotDist || isPrism || me.power > 0 || foe.hp <= myDmg;
-    fire = sBest > thresh && closeOk;
+    // Prism spam v2: only flood when prism has >=2.5s left, foe isn't shielded, AND we have no direct LOS
+    // (so we never waste a direct-duel cooldown), aiming at the closest multi-bounce path (missAng)!
+    if (isPrism && me.prism >= 2.5 && !losNow && foe.shield <= 0.4 && me.cloak <= 0.2 && missBest < 140) {
+      if (sBest <= thresh) bestAng = missAng;
+      fire = true;
+    } else {
+      fire = sBest > thresh && closeOk;
+    }
     if (fire) m.shotParity++;
   }
 
