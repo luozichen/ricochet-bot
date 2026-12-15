@@ -117,3 +117,8 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p9_wall_shield_duel` | `gen11` | 48 | 11-15-22 | 45.8% | Ptnml `[2,2,18,2,0]` | -2.92 | **REJECTED** (-29 Elo) | Hiding behind walls on cd/shield surrendered tempo |
 | 2026-12-15 | `p9_wall_bank_prefer` | `gen11` | 92 | 29-32-31 | 48.4% | Ptnml `[3,8,26,7,2]` | -2.54 | **REJECTED** (-11 Elo) | Speculative behind-wall bounces wasted cooldown |
 | 2026-12-15 | `p9_high_fire_rate` | `gen11` | 96 | 31-33-32 | 49.0% | Ptnml `[3,7,31,3,4]` | -2.24 | **REJECTED** (-7 Elo) | Lower thresholds fired too many low-prob shots |
+| 2026-12-15 | `p10_smart_strafe_dir` | `gen11` | 184 | 56-58-70 | 49.5% | Ptnml `[8,18,39,22,5]` | -3.03 | **REJECTED** (-4 Elo) | Wall-aware strafe flip was neutral |
+| 2026-12-15 | `p10_2bounce_prism` | `gen11` | 80 | 21-30-29 | 44.4% | Ptnml `[5,8,20,5,2]` | -2.99 | **REJECTED** (-39 Elo) | Speculative 2-bounce Prism corner shots wasted cooldown |
+| 2026-12-15 | `p10_lava_herd` | `gen11` | 92 | 32-34-26 | 48.9% | Ptnml `[3,2,37,2,2]` | -3.02 | **REJECTED** (-8 Elo) | Too rare / slight positioning distortion |
+| 2026-12-15 | `p10_substep_dodge` | `gen11` | 392 | 145-131-116 | 51.8% | Ptnml `[10,21,125,25,15]` | -3.00 | **REJECTED** (+12 Elo, 87.7% conf) | Genuine small gain (+12 Elo) below +42 Elo H1 bar; strict 95% SPRT prevented early stop |
+| 2026-12-15 | `p10_item_cluster_2nd` | `gen11` | 90 | 28-29-33 | 49.4% | Ptnml `[2,2,38,1,2]` | -3.06 | **REJECTED** (-4 Elo) | Neutral |
