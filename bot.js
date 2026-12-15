@@ -687,7 +687,9 @@ function decide(s, m) {
     if (hypot(me.vx, me.vy) > 18) {
       const lt = dFoe / 400;
       const a1 = atan2(me.y + me.vy * lt - foe.y, me.x + me.vx * lt - foe.x);
+      const aH = atan2(me.y + me.vy * lt * 0.5 - foe.y, me.x + me.vx * lt * 0.5 - foe.x);
       vHaz.push([foe.x, foe.y, cos(a1) * 400, sin(a1) * 400, t0, tEnd, 0]);
+      vHaz.push([foe.x, foe.y, cos(aH) * 400, sin(aH) * 400, t0, tEnd, 0]);
     }
   }
 

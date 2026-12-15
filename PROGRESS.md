@@ -2,10 +2,10 @@
 
 All tests run on Judy's exact unmodified engine (`vendor/ricochet-arena`, commit `17e897e`: corner spawns, 60s no-damage draw rule, 3-ring walls, distance-scaled 3–10s buffs).
 
-## Current Master (`bot.js` — `gen12_moving_vhaz`)
-- **Size**: `38.6 KiB` / `128 KiB` limit
-- **Speed**: `~0.80–1.16 ms` avg turn (`< 60 ms` max / `600 ms` limit)
-- **Upgrade over `gen11`**: Replaced `vHaz`'s stationary `0..1.2s` check at `p2` with a tight moving check (`0.1..0.45s` using `v2`) — **+36 Elo (55.2%, 99.4% conf on fresh 368g; combined 768g: 54.4%, +31 Elo, `47 WW` vs `26 LL`, 99.95% conf!)**.
+## Current Master (`bot.js` — `gen13_vhaz_half_lead`)
+- **Size**: `38.7 KiB` / `128 KiB` limit
+- **Speed**: `~0.80–1.15 ms` avg turn (`< 68 ms` max / `600 ms` limit)
+- **Upgrade over `gen12`**: Added the **half-lead** predicted enemy ray (`aH`) into moving `vHaz` alongside static & full-lead — **+16 Elo (52.25%, 96.7% conf across 800 games, `259W-223L`, `37 WW` vs `27 LL`)**, 2 lines of code, zero speed cost.
 - **Progression Benchmark (`gen10` base, 100 games each)**:
 
 | Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
@@ -132,3 +132,8 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p12_irregular_strafe` | `gen11` | 86 | 23-36-27 | 42.4% | Ptnml `[7,11,16,6,3]` | -3.10 | **REJECTED** (-53 Elo) | Fast irregular strafe jittered into incoming shots |
 | 2026-12-15 | `p12_chase_strafe_blend` | `gen11` | 342 | 111-105-126 | 50.9% | Ptnml `[17,29,72,37,16]` | -2.97 | **REJECTED** (+6 Elo) | Neutral |
 | 2026-12-15 | **`p12_dodge_moving_vhaz_light`** | `gen11` | 368 | **142-104-122** | **55.2%** | Ptnml `[14,30,70,44,26]` | **+2.99** | **ACCEPTED (+36 Elo, 99.4% conf!)** | Tight moving `vHaz` (`0.1..0.45s` using `v2`; combined 768g: 54.4%, `47 WW` vs `26 LL`, 99.95% conf!) -> **`gen12_moving_vhaz`** |
+| 2026-12-15 | `p13_vhaz_r1r2_full` | `gen12` | 80 | 24-25-31 | 49.4% | Ptnml `[0,1,39,0,0]` | -9.55 | **REJECTED** (-4 Elo) | Adding `0..0.1s` to `vHaz` barely changed outcomes |
+| 2026-12-15 | `p13_vhaz_cd25` | `gen12` | 400 | 124-107-169 | 52.1% | Ptnml `[10,31,108,34,17]` | -1.92 | **Positive (+15 Elo, 90.2% conf)** | Queued to re-test on top of `gen13` |
+| 2026-12-15 | **`p13_vhaz_half_lead`** | `gen12` | 800 | **259-223-318** | **52.3%** | Ptnml `[27,58,204,74,37]` | — | **PROMOTED (+16 Elo, 96.7% conf, p=0.033)** | Half-lead predicted ray in moving `vHaz` (Run 1: 400g 53.3% + Run 2: 400g 51.2%) -> **`gen13_vhaz_half_lead`** |
+| 2026-12-15 | `p13_vhaz_r1r2r3` | `gen12` | 160 | 48-53-59 | 48.4% | Ptnml `[8,15,38,12,7]` | -3.11 | **REJECTED** (-11 Elo) | 3-segment `vHaz` slightly hurt |
+| 2026-12-15 | `p13_vhaz_moving_prism` | `gen12` | 184 | 57-59-68 | 49.5% | Ptnml `[6,21,42,15,8]` | -3.03 | **REJECTED** (-4 Elo) | Neutral |
