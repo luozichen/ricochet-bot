@@ -122,3 +122,8 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p10_lava_herd` | `gen11` | 92 | 32-34-26 | 48.9% | Ptnml `[3,2,37,2,2]` | -3.02 | **REJECTED** (-8 Elo) | Too rare / slight positioning distortion |
 | 2026-12-15 | `p10_substep_dodge` | `gen11` | 392 | 145-131-116 | 51.8% | Ptnml `[10,21,125,25,15]` | -3.00 | **REJECTED** (+12 Elo, 87.7% conf) | Genuine small gain (+12 Elo) below +42 Elo H1 bar; strict 95% SPRT prevented early stop |
 | 2026-12-15 | `p10_item_cluster_2nd` | `gen11` | 90 | 28-29-33 | 49.4% | Ptnml `[2,2,38,1,2]` | -3.06 | **REJECTED** (-4 Elo) | Neutral |
+| 2026-12-15 | `p11_substep_r1r2` | `gen11` | 276 | 84-83-109 | 50.2% | Ptnml `[12,27,61,24,14]` | -3.26 | **REJECTED** (+1 Elo) | Tightening hit radius to 20.5px negated `substep` safety gain |
+| 2026-12-15 | `p11_fast_vel_track` | `gen11` | 98 | 27-33-38 | 46.9% | Ptnml `[2,15,23,5,4]` | -2.96 | **REJECTED** (-21 Elo) | 0.80/0.20 raw vel tracking was too noisy on zig-zags |
+| 2026-12-15 | `p11_wall_pin_aim` | `gen11` | 80 | 27-27-26 | 50.0% | Ptnml `[0,0,40,0,0]` | -9.82 | **REJECTED** (+0 Elo) | Exact neutral (`0` difference in pairs) |
+| 2026-12-15 | `p11_prism_king` | `gen11` | 246 | 80-82-84 | 49.6% | Ptnml `[13,28,42,28,12]` | -3.11 | **REJECTED** (-3 Elo) | Strict 95% SPRT caught 32-pair 60.2% noise -> converged to 49.6% |
+| 2026-12-15 | `p11_shield_prism_shotgun` | `gen11` | 80 | 28-27-25 | 50.6% | Ptnml `[0,3,33,4,0]` | -3.35 | **REJECTED** (+4 Elo) | Too rare / slight neutral |
