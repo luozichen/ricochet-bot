@@ -2,19 +2,22 @@
 
 All tests run on Judy's exact unmodified engine (`vendor/ricochet-arena`, commit `17e897e`: corner spawns, 60s no-damage draw rule, 3-ring walls, distance-scaled 3–10s buffs).
 
-## Current Master (`bot.js` — `gen3_prism_flood`)
+## Current Master (`bot.js` — `gen4_hybrid_tempo`)
 - **Size**: `34.0 KiB` / `128 KiB` limit
-- **Speed**: `~0.8–1.2 ms` avg turn (`< 90 ms` max / `600 ms` limit)
+- **Speed**: `~0.8–1.1 ms` avg turn (`< 110 ms` max / `600 ms` limit)
 - **Progression Benchmark (100 games each, seeds `6000–6049` × 2 sides)**:
 
 | Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
 |---|---|---|---|---|---|
-| `neon` (Judy built-in) | 100W-0L-0D | **100.0%** | +99.7 | 18.2s | 1.00ms (59.0ms) |
-| `astra` (Judy built-in) | 99W-1L-0D | **99.0%** | +94.7 | 10.2s | 0.99ms (88.7ms) |
-| `example` (Judy built-in) | 98W-1L-1D | **98.5%** | +96.6 | 9.4s | 1.23ms (47.4ms) |
-| `bots/v1.js` (gen0) | 45W-28L-27D | **58.5%** | +9.5 | 70.1s | 0.85ms (33.4ms) |
-| `bots/rusher.js` (gen1) | 38W-44L-18D | 47.0% | -1.3 | 68.4s | 0.84ms (47.9ms) |
-| `bots/gen2_controller.js` | 36W-39L-25D | 48.5% | +1.2 | 80.7s | 0.81ms (47.2ms) |
+| `neon` (Judy built-in) | 100W-0L-0D | **100.0%** | +99.6 | 17.3s | 0.94ms (71.3ms) |
+| `astra` (Judy built-in) | 98W-2L-0D | **98.0%** | +93.9 | 10.5s | 1.01ms (108.1ms) |
+| `example` (Judy built-in) | 98W-2L-0D | **98.0%** | +94.6 | 9.4s | 1.11ms (32.0ms) |
+| `bots/v1.js` (gen0) | 46W-24L-30D | **61.0%** | +16.9 | 74.8s | 0.78ms (21.6ms) |
+| `bots/rusher.js` (gen1) | 43W-38L-19D | **52.5%** | +3.4 | 69.0s | 0.81ms (47.8ms) |
+| `bots/gen2_controller.js` | 43W-26L-31D | **58.5%** | +16.2 | 73.9s | 0.83ms (47.2ms) |
+
+### Previous Master (`gen3_prism_flood`) Progression (for comparison)
+- `neon` 100.0% | `astra` 99.0% | `example` 98.5% | `v1` 58.5% | `rusher` 47.0% | `gen2_controller` 48.5%
 
 ---
 
@@ -46,3 +49,5 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `exp_2step_dodge` | `gen3` | 98 | 35-57-6 | 38.8% | 10/17/22 | -2.35 | **REJECTED** | Top-6 step-1 pruning dropped good 0.2s dodges & step-2 lacked nav scoring |
 | 2026-12-15 | `exp_antidraw_push` | `gen3` | 300 | 108-113-79 | 49.2% | 7/130/13 | -1.23 | Inconclusive | Rarely triggered (`130/150` splits); slightly negative when it did |
 | 2026-12-15 | `exp_aim_accel` | `gen3` | 72 | 17-31-24 | 40.3% | 5/14/17 | -2.22 | **REJECTED** | Unsmoothed `foe.vx/vy` overshot zig-zags; `±0.12` prism shift broke center fan |
+| 2026-12-15 | `exp_2step_v2` | `gen3` | 300 | 113-108-79 | 50.8% | 36/81/33 | -0.41 | Neutral (+12% vs v1) | Emergency-only 2-step turn fixed v1's regression, slightly positive |
+| 2026-12-15 | `exp_hybrid_tempo` | `gen3` | 300 | 116-92-92 | **54.0%** | **52/62/36** | **+1.44** | **ACCEPTED (94.5% conf, p=0.055)** | `gen3` spawn control + prism flood + `rusher` tighter tempo (`idealDist 165`, `fireThreshNorm 162`) -> **`gen4_hybrid_tempo`** |
