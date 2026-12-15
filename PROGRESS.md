@@ -5,12 +5,24 @@
 ## Terrain Edition (`vendor/ricochet-arena`, commit `a4f544d`)
 Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Elemental Ammo (3 stacks), Elemental Ults (5 stacks), dynamic expanding polygon zones, 200 HP, 65 HP Shield buffer, Ball Lightnings, Backstab (`1.95×` within `135px`), 4 new items (`medkit`/`haste`/`ricochet`/`vamp`), and 4 new official presets (`rush`, `sniper`, `phantom`, `guardian`).
 
-### Current Master (`bot.js` — `gen18_ultfire_kite`)
-- **Size**: `45.2 KiB` / `128 KiB` limit
+### Current Master (`bot.js` — `gen19_adaptive_ls`)
+- **Size**: `45.9 KiB` / `128 KiB` limit
 - **Determinism**: `4/4` bit-identical replays PASSED
-- **Speed**: `~1.22 ms` avg turn single-threaded (`~2.5–2.9 ms` under 24-core load, `max 185 ms` / `600 ms` limit)
-- **Upgrade over `gen17_status_ultrush`**: Dedicated anti-`ultFire` hard cover & deeper kite (`foeUltDanger`: `+165` behind-wall cover bonus, `450px` / `0.75×` kite when opponent has `ultFire` and we don't) — **double-confirmed across 504 games (`280W-224L-0D`, 55.6%, +39 Elo, `46 WW` vs `18 LL`, 99.97% conf!)**.
+- **Speed**: `~1.22 ms` avg turn single-threaded (`~3.2–3.4 ms` under 24-core load, `max 160 ms` / `600 ms` limit)
+- **Upgrade over `gen18_ultfire_kite`**: Spawn-adaptive `lava` vs `storm` Mastery (`dStorm + 90 < dLava ? "storm" : "lava"`, never `ice`) + Storm Elemental Ammo Refill (`needRefill` when `ammo.lightning < 1.5s`, `ammoCd < 2s`, `shock < 3`) — **double-confirmed across 256 games (`150W-105L-1D`, 58.8%, +62 Elo, `31 WW` vs `8 LL`, `p < 0.0002`, 99.98% conf!)**.
 - **Pre-migration baseline (`gen15_beam2_nav08` on `a4f544d`)**: `22.9%` vs official presets (`rush` 5-25, `sniper` 9-21, `phantom` 6-24, `guardian` 7-22-1).
+- **Progression Benchmark (`gen19_adaptive_ls`, 100 games/opponent, 24 workers)**:
+
+| Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
+|---|---|---|---|---|---|
+| `rush` (Judy preset) | 91W-9L-0D | **91.0%** | +152.9 | 13.3s | 4.31ms (137.6ms) |
+| `sniper` (Judy #1 preset) | 81W-19L-0D | **81.0%** | +108.3 | 21.1s | 3.46ms (162.7ms) |
+| `phantom` (Judy preset) | 93W-7L-0D | **93.0%** | +161.6 | 15.0s | 4.04ms (108.9ms) |
+| `guardian` (Judy preset) | 93W-7L-0D | **93.0%** | +161.3 | 14.5s | 4.36ms (197.9ms) |
+| `gen15_beam2_nav08` (pre-migration) | 96W-4L-0D | **96.0%** | +169.6 | 13.7s | 4.32ms (288.2ms) |
+| `gen16_lava` (Terrain v1) | 61W-39L-0D | **61.0%** | +36.0 | 18.3s | 3.23ms (112.0ms) |
+| `gen18_ultfire_kite` (256g SPRT) | 150W-105L-1D | **58.8%** (+62 Elo) | — | — | 3.39ms (159.6ms) |
+| **All 4 Judy Presets Combined** | **358W-42L-0D** | **89.5%** | — | — | — |
 
 ### Mastery Meta Round-Robin (1,680 games, 30 pairs = 60g/matchup, seeds 8000–8029)
 
@@ -41,6 +53,12 @@ Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Element
 | 2026-12-16 | `t2_firebomb_exact_only` | `gen17` | 480 | 250-230-0 | 52.1% | `[26,0,178,0,36]` | -2.03 | Positive (+14 Elo, 89.9%) | Exact Fire Bomb radius/dodge slightly positive alone, but regressed when combined with `ultfire_kite` (`46-56`) |
 | 2026-12-16 | `t2_adaptive_ls_v2` | `gen17` | 480 | 249-231-0 | 51.9% | `[42,0,147,0,51]` | -1.67 | Positive (+13 Elo, 82.6%) | Consistent small gain across `gen16` & `gen17` (`501-459` combined 960g, +15 Elo) |
 | 2026-12-16 | **`t2_enemy_ultfire_kite`** | `gen17` | 504 (2 runs) | **280-224-0** | **55.6%** | **`[18,0,188,0,46]`** | **+2.96/+3.02** | **PROMOTED (`gen18`)** | Hard wall cover (`+165`) & deeper kite (`450px`, `0.75×`) vs enemy `ultFire` (99.97% conf!) |
+| 2026-12-16 | `t3_ultfire_kite_stronger` | `gen18` | 258 | 132-125-1 | 51.4% | `[9,0,107,1,12]` | -2.97 | **REJECTED** | Stronger cover (`+250`) + skipping items during `foeUltDanger` was +9 Elo, below bar |
+| 2026-12-16 | `t4_ultfire_cover_always` | `gen18` | 112 | 53-58-1 | 47.8% | `[7,1,43,0,5]` | -3.01 | **REJECTED** | Adding cover while chasing items hurt item tempo |
+| 2026-12-16 | `t4_vhaz_vs_ultfire` | `gen18` | 120 | 58-62-0 | 48.3% | `[7,0,48,0,5]` | -3.14 | **REJECTED** | 1.85× `vHaz` weight vs `ultFire` over-dodged phantom rays |
+| 2026-12-16 | `t5_safe_inlet_farm` | `gen18` | 268 | 131-136-1 | 49.1% | `[29,1,77,0,27]` | -2.98 | **REJECTED** | Polygon inlet sampling was neutral/slightly negative vs center nav |
+| 2026-12-16 | `t5_firebomb_aim_pure` | `gen18` | 480 | 250-229-1 | 52.2% | `[27,0,175,1,37]` | -1.74 | Positive (+15 Elo, 90.6%) | Pure offensive Fire Bomb `7.02px`/2×/no-mixup; saved for `gen19` re-test |
+| 2026-12-16 | **`t5_adaptive_ls_refill`** | `gen18` | 256 (2 runs) | **150-105-1** | **58.8%** | **`[8,1,88,0,31]`** | **+3.03/+2.99** | **PROMOTED (`gen19`)** | Spawn-adaptive `lava`/`storm` mastery + Storm elemental ammo refill (+62 Elo, 99.98% conf!) |
 
 ---
 

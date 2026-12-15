@@ -3,7 +3,7 @@ function decide(s, m) {
   "use strict";
 
   const P = /*PARAMS*/{
-    "masteryMode": "lava",
+    "masteryMode": "adaptive_ls",
     "itemPower": 210,
     "itemShield": 185,
     "itemPrism": 215,
@@ -77,7 +77,17 @@ function decide(s, m) {
 
     // Pick Mastery on Turn 1
     let chosen = P.masteryMode;
-    if (chosen === "adaptive") {
+    if (chosen === "adaptive_ls") {
+      let dLava = 1e9, dStorm = 1e9;
+      for (let i = 0; i < zones.length; i++) {
+        const z = zones[i];
+        const cx = z.x + z.w * 0.5, cy = z.y + z.h * 0.5;
+        const d = hypot(cx - me.x, cy - me.y);
+        if (z.type === "lava" && d < dLava) dLava = d;
+        else if (z.type === "storm" && d < dStorm) dStorm = d;
+      }
+      chosen = dStorm + 90 < dLava ? "storm" : "lava";
+    } else if (chosen === "adaptive") {
       let bestZ = "lava", bestD = 1e9;
       for (let i = 0; i < zones.length; i++) {
         const z = zones[i];
@@ -760,7 +770,8 @@ function decide(s, m) {
   }
 
   // Farm our own Mastery terrain when we need stacks for Ult / Elemental Ammo!
-  const needStacks = (me.ultStacks || 0) < 5 && (me.ultCd || 0) <= 4.0 && !(me.ultFire > 0) && !(me.iceArmorHp > 0) && !(me.ultStorm > 0);
+  const needRefill = myMastery === "storm" && ((me.ammo && me.ammo.lightning) || 0) < 1.5 && ((me.ammoCd && me.ammoCd.lightning) || 0) < 2.0 && ((me.debuffs && me.debuffs.shock && me.debuffs.shock.stacks) || 0) < 3;
+  const needStacks = needRefill || ((me.ultStacks || 0) < 5 && (me.ultCd || 0) <= 4.0 && !(me.ultFire > 0) && !(me.iceArmorHp > 0) && !(me.ultStorm > 0));
   if (needStacks) {
     const myBit = myMastery === "lava" ? 1 : myMastery === "ice" ? 2 : 4;
     const alreadyInOwn = (zoneMaskAt(me.x, me.y) & myBit) !== 0;
