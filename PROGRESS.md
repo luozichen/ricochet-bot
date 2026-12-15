@@ -2,10 +2,10 @@
 
 All tests run on Judy's exact unmodified engine (`vendor/ricochet-arena`, commit `17e897e`: corner spawns, 60s no-damage draw rule, 3-ring walls, distance-scaled 3–10s buffs).
 
-## Current Master (`bot.js` — `gen11_2step_emergency`)
+## Current Master (`bot.js` — `gen12_moving_vhaz`)
 - **Size**: `38.6 KiB` / `128 KiB` limit
-- **Speed**: `~0.80–1.18 ms` avg turn (`< 63 ms` max / `600 ms` limit)
-- **Upgrade over `gen10`**: Emergency 2-step branching dodge (`0.1s` dir A → `0.2s` dir B) triggered only when every single-step move takes a hard hit (`bestSc < -8000`) — **+14 Elo (51.94%, 93.8% conf across 720 games, `33 WW` vs `22 LL`)**.
+- **Speed**: `~0.80–1.16 ms` avg turn (`< 60 ms` max / `600 ms` limit)
+- **Upgrade over `gen11`**: Replaced `vHaz`'s stationary `0..1.2s` check at `p2` with a tight moving check (`0.1..0.45s` using `v2`) — **+36 Elo (55.2%, 99.4% conf on fresh 368g; combined 768g: 54.4%, +31 Elo, `47 WW` vs `26 LL`, 99.95% conf!)**.
 - **Progression Benchmark (`gen10` base, 100 games each)**:
 
 | Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
@@ -127,3 +127,8 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p11_wall_pin_aim` | `gen11` | 80 | 27-27-26 | 50.0% | Ptnml `[0,0,40,0,0]` | -9.82 | **REJECTED** (+0 Elo) | Exact neutral (`0` difference in pairs) |
 | 2026-12-15 | `p11_prism_king` | `gen11` | 246 | 80-82-84 | 49.6% | Ptnml `[13,28,42,28,12]` | -3.11 | **REJECTED** (-3 Elo) | Strict 95% SPRT caught 32-pair 60.2% noise -> converged to 49.6% |
 | 2026-12-15 | `p11_shield_prism_shotgun` | `gen11` | 80 | 28-27-25 | 50.6% | Ptnml `[0,3,33,4,0]` | -3.35 | **REJECTED** (+4 Elo) | Too rare / slight neutral |
+| 2026-12-15 | `p12_fix_staging` | `gen11` | 80 | 18-35-27 | 39.4% | Ptnml `[8,9,15,8,0]` | -3.88 | **REJECTED** (-75 Elo) | Proves 5s center-staging is worth +75 Elo! |
+| 2026-12-15 | `p12_no_vhaz` | `gen11` | 80 | 20-49-11 | 31.9% | Ptnml `[13,9,14,2,2]` | -4.16 | **REJECTED** (-132 Elo) | Proves predictive `vHaz` is a +132 Elo pillar! |
+| 2026-12-15 | `p12_irregular_strafe` | `gen11` | 86 | 23-36-27 | 42.4% | Ptnml `[7,11,16,6,3]` | -3.10 | **REJECTED** (-53 Elo) | Fast irregular strafe jittered into incoming shots |
+| 2026-12-15 | `p12_chase_strafe_blend` | `gen11` | 342 | 111-105-126 | 50.9% | Ptnml `[17,29,72,37,16]` | -2.97 | **REJECTED** (+6 Elo) | Neutral |
+| 2026-12-15 | **`p12_dodge_moving_vhaz_light`** | `gen11` | 368 | **142-104-122** | **55.2%** | Ptnml `[14,30,70,44,26]` | **+2.99** | **ACCEPTED (+36 Elo, 99.4% conf!)** | Tight moving `vHaz` (`0.1..0.45s` using `v2`; combined 768g: 54.4%, `47 WW` vs `26 LL`, 99.95% conf!) -> **`gen12_moving_vhaz`** |

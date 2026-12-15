@@ -784,8 +784,8 @@ function decide(s, m) {
     }
 
     for (let i = 0; i < vHaz.length; i++) {
-      const rv = segDist(vHaz[i], p2[0], p2[1], 0, 0, 0, 1.2);
-      if (rv[0] < 30) sc -= (30 - rv[0]) * (30 - rv[0]) * P.vHazWeight;
+      const rv = segDist(vHaz[i], p1[0], p1[1], v2x, v2y, 0.1, 0.45);
+      if (rv[0] < 28) sc -= (28 - rv[0]) * (28 - rv[0]) * P.vHazWeight;
     }
 
     sc += zonePen(p1[0], p1[1], me.cd, hasDanger) + 0.4 * zonePen(p2[0], p2[1], me.cd, hasDanger);
