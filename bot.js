@@ -726,6 +726,8 @@ function decide(s, m) {
     const v2x = (p2[0] - p1[0]) * 10, v2y = (p2[1] - p1[1]) * 10;
     const p3 = simTank(p2[0], p2[1], dx, dy, 10);
     const v3x = (p3[0] - p2[0]) * 10, v3y = (p3[1] - p2[1]) * 10;
+    const p4 = simTank(p3[0], p3[1], dx, dy, 10);
+    const v4x = (p4[0] - p3[0]) * 10, v4y = (p4[1] - p3[1]) * 10;
 
     let sc = 0;
 
@@ -752,15 +754,12 @@ function decide(s, m) {
         sc -= (30 - r3[0]) * (30 - r3[0]) * 4.5 * cautious;
       }
 
-      // Tight horizon: focus on real imminent threats (<0.85s) with sharper cone instead of giant 1.35s phantom cones!
-      const r4 = segDist(sg, p3[0], p3[1], 0, 0, 0.3, 0.85);
-      if (r4[0] < 23 && r4[1] < 0.72 && me.shield <= r4[1] + 0.05) {
-        sc -= (5400 / (r4[1] + 0.1)) * cautious;
-      } else if (r4[1] < 0.85) {
-        const sf = 23 + max(0, r4[1] - 0.3) * 28;
-        if (r4[0] < sf && me.shield <= r4[1] + 0.05) {
-          sc -= (((sf - r4[0]) * (sf - r4[0]) * 1.1) / (r4[1] + 0.18)) * cautious;
-        }
+      // Pure moving 4-step rollout (0..0.4s), zero stationary phantom cone!
+      const r4m = segDist(sg, p3[0], p3[1], v4x, v4y, 0.3, 0.4);
+      if (r4m[0] < 21.6 && me.shield <= r4m[1] + 0.03) {
+        sc -= 14000 * cautious;
+      } else if (r4m[0] < 28 && me.shield <= r4m[1] + 0.05) {
+        sc -= (28 - r4m[0]) * (28 - r4m[0]) * 2.5 * cautious;
       }
     }
 

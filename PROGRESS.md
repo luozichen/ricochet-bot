@@ -2,21 +2,22 @@
 
 All tests run on Judy's exact unmodified engine (`vendor/ricochet-arena`, commit `17e897e`: corner spawns, 60s no-damage draw rule, 3-ring walls, distance-scaled 3–10s buffs).
 
-## Current Master (`bot.js` — `gen5_tight_dodge`)
-- **Size**: `34.2 KiB` / `128 KiB` limit
-- **Speed**: `~0.75–1.1 ms` avg turn (`< 86 ms` max / `600 ms` limit)
+## Current Master (`bot.js` — `gen6_moving_rollout`)
+- **Size**: `34.1 KiB` / `128 KiB` limit
+- **Speed**: `~0.72–1.15 ms` avg turn (`< 59 ms` max / `600 ms` limit)
 - **Progression Benchmark (100 games each, seeds `6000–6049` × 2 sides)**:
 
 | Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
 |---|---|---|---|---|---|
-| `neon` (Judy built-in) | 99W-1L-0D | **99.0%** | +98.3 | 17.0s | 0.88ms (47.2ms) |
-| `astra` (Judy built-in) | 97W-3L-0D | **97.0%** | +90.7 | 11.4s | 0.82ms (85.5ms) |
-| `example` (Judy built-in) | 98W-2L-0D | **98.0%** | +94.8 | 9.0s | 1.13ms (26.2ms) |
-| `bots/v1.js` (gen0) | 62W-15L-23D | **73.5%** | **+47.4** | 72.9s | 0.75ms (25.1ms) |
-| `bots/rusher.js` (gen1) | 57W-18L-25D | **69.5%** | **+33.5** | 76.6s | 0.76ms (46.3ms) |
-| `bots/gen2_controller.js` | 56W-16L-28D | **70.0%** | **+34.0** | 80.1s | 0.76ms (48.7ms) |
+| `neon` (Judy built-in) | 100W-0L-0D | **100.0%** | +99.2 | 15.7s | 0.95ms (49.4ms) |
+| `astra` (Judy built-in) | 98W-2L-0D | **98.0%** | +94.8 | 10.7s | 0.94ms (58.5ms) |
+| `example` (Judy built-in) | 99W-1L-0D | **99.0%** | +97.1 | 9.0s | 1.15ms (27.5ms) |
+| `bots/v1.js` (gen0) | 75W-9L-16D | **83.0%** | **+62.1** | 67.0s | 0.73ms (46.2ms) |
+| `bots/rusher.js` (gen1) | 72W-15L-13D | **78.5%** | **+53.3** | 65.0s | 0.79ms (47.2ms) |
+| `bots/gen2_controller.js` | 67W-13L-20D | **77.0%** | **+52.4** | 82.3s | 0.72ms (47.2ms) |
 
 ### Previous Generations Progression (for comparison)
+- **`gen5_tight_dodge`**: `neon` 99.0% | `astra` 97.0% | `example` 98.0% | `v1` 73.5% | `rusher` 69.5% | `gen2_controller` 70.0%
 - **`gen4_hybrid_tempo`**: `neon` 100.0% | `astra` 98.0% | `example` 98.0% | `v1` 61.0% | `rusher` 52.5% | `gen2_controller` 58.5%
 - **`gen3_prism_flood`**: `neon` 100.0% | `astra` 99.0% | `example` 98.5% | `v1` 58.5% | `rusher` 47.0% | `gen2_controller` 48.5%
 
@@ -64,3 +65,7 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `dodge_escape_space` | `gen4` | 240 | 75-90-75 | 46.9% | 29/53/38 | -2.32 | **REJECTED** | Cardinal exit bonus pulled bot off wall-hugging item/cover paths |
 | 2026-12-15 | `dodge_fine_cands` | `gen4` | 300 | 118-112-70 | 51.0% | 48/56/46 | -0.90 | Neutral | 24 compass angles + 3rd bullet perp slightly positive, +0.15ms |
 | 2026-12-15 | **`dodge_tight_horizon`** | `gen4` | 68 | **35-12-21** | **66.9%** | **20/10/4** | **+2.27** | **ACCEPTED (99.9% conf, p=0.0008!)** | Tightened `r4` (`<0.85s`, `*28` cone) + `r3` soft margin -> **`gen5_tight_dodge` (+122 Elo!)** |
+| 2026-12-15 | `dodge_soft_tight` | `gen5` | 26 | 9-10-7 | 48.1% | Ptnml `[0,2,10,1,0]` | -2.23 | **REJECTED** | Tightening r1/r2 soft margins (29/30px) hurt |
+| 2026-12-15 | `dodge_hit_dmg_only` | `gen5` | 120 | 36-31-53 | 52.1% | Ptnml `[0,2,53,3,2]` | -2.34 | Small +14 Elo (p=0.079) | Rejected vs +42 Elo H1, but 92.1% conf small gain |
+| 2026-12-15 | `dodge_moving_p4` | `gen5` | 154 | 54-35-65 | **56.2%** | Ptnml `[2,17,26,24,8]` | **+2.29** | **ACCEPTED (+43 Elo, 98.5% conf)** | Moving p4 (0.3..0.4s) + tight r5 |
+| 2026-12-15 | **`dodge_no_r4`** | `gen5` | 66 | **30-15-21** | **61.4%** | Ptnml `[1,4,12,11,5]` | **+2.41** | **ACCEPTED (+80 Elo, 99.6% conf!)** | Pure 4-step moving rollout (`0..0.4s`), **zero** stationary phantom cone -> **`gen6_moving_rollout`** |
