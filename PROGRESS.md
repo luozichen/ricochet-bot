@@ -149,3 +149,8 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p15_cloak_anti_ambush` | `gen13` | 374 | 113-100-161 | 51.7% | Ptnml `[6,32,104,33,12]` | -3.02 | **REJECTED** (+12 Elo, 86.7% conf) | Genuine small gain (`12 WW` vs `6 LL`), below +42 Elo bar |
 | 2026-12-15 | `p15_snowball_staging` | `gen13` | 398 | 119-109-170 | 51.3% | Ptnml `[10,47,88,31,23]` | -3.11 | **REJECTED** (+9 Elo) | `23 WW` vs `10 LL`, but staging at `myBuffCount>=2` caused 47 stalls |
 | 2026-12-15 | `p15_vhaz_cautious_pow` | `gen13` | 80 | 22-25-33 | 48.1% | Ptnml `[1,7,28,2,2]` | -3.05 | **REJECTED** (-13 Elo) | Over-scaling `vHaz` distorted movement |
+| 2026-12-15 | `p16_early_stage_only` | `gen13` | 104 | 25-31-48 | 47.1% | Ptnml `[3,13,26,7,3]` | -3.22 | **REJECTED** (-20 Elo) | `timeToSpawn < 1.8` beats `< 2.4` |
+| 2026-12-15 | `p16_draw_breaker_ahead` | `gen13` | 80 | 26-26-28 | 50.0% | Ptnml `[0,0,40,0,0]` | -9.82 | **REJECTED** (+0 Elo) | Exact neutral |
+| 2026-12-15 | `p16_enemy_shield_econ` | `gen13` | 140 | 42-44-54 | 49.3% | Ptnml `[5,9,42,11,3]` | -3.15 | **REJECTED** (-5 Elo) | Neutral |
+| 2026-12-15 | `p16_cloak_buff_grab` | `gen13` | 148 | 42-41-65 | 50.3% | Ptnml `[3,9,49,10,3]` | -3.01 | **REJECTED** (+2 Elo) | Neutral |
+| 2026-12-15 | `p16_vhaz_weight_up` | `gen13` | 220 | 66-65-89 | 50.2% | Ptnml `[7,23,50,22,8]` | -2.98 | **REJECTED** (+2 Elo) | `vHazWeight 1.35` already near optimum |
