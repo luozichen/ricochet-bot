@@ -8,22 +8,22 @@ Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Element
 ### Current Master (`bot.js` — `gen23_no_center_camp`)
 - **Size**: `47.5 KiB` / `128 KiB` limit
 - **Determinism**: `4/4` bit-identical replays PASSED
-- **Speed**: `~1.0 ms` avg turn single-threaded (`~2.52 ms` under 24-core load)
+- **Speed**: `~0.81–1.19 ms` avg turn single-threaded (`max 6.9 ms` / `600 ms` limit; `~2.52 ms` under 24-core load)
 - **Upgrade over `gen22_clean_aim`**: **2nd Stockfish-style Simplification Gain** — removed Classic `controller`'s 5s-cycle `stagingCenter` camping (in Terrain Edition, center is often hostile expanding zones; direct combat/farming beats center camping!).
 - **Official Fishtest `LLR_logistic` `[0, +24.4 Elo]` SPRT vs `gen22_clean_aim`**: **ACCEPTED over 550 games (275 pairs) — `296W-254L-0D` (53.8%, +27 Elo, `48 WW` vs `27 LL`, `LLR +2.959`, `p=0.0071`, 99.3% conf!)**.
 - **Pre-migration baseline (`gen15_beam2_nav08` on `a4f544d`)**: `22.9%` vs official presets (`rush` 5-25, `sniper` 9-21, `phantom` 6-24, `guardian` 7-22-1).
-- **Previous (`gen22_clean_aim`) Progression Benchmark (100 games/opponent, 24 workers)**:
+- **Progression Benchmark (`gen23_no_center_camp`, 100 games/opponent, 24 workers)**:
 
 | Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
 |---|---|---|---|---|---|
-| `rush` (Judy preset) | 92W-8L-0D | **92.0%** | +154.7 | 11.9s | 4.46ms (96.9ms) |
-| `sniper` (Judy #1 preset) | 89W-11L-0D | **89.0%** | +136.7 | 22.4s | 4.13ms (237.5ms) |
-| `phantom` (Judy preset) | 93W-7L-0D | **93.0%** | +161.7 | 15.0s | 3.94ms (171.4ms) |
-| `guardian` (Judy preset) | 93W-7L-0D | **93.0%** | +163.4 | 15.0s | 4.52ms (187.5ms) |
-| `gen15_beam2_nav08` (pre-migration) | 97W-3L-0D | **97.0%** | +173.6 | 13.0s | 3.54ms (138.2ms) |
-| `gen16_lava` (Terrain v1) | 56W-43L-1D | **56.5%** | +23.6 | 21.9s | 2.63ms (100.9ms) |
-| **All 4 Judy Presets Combined (400g)** | **367W-33L-0D** | **91.8%** | — | — | — |
-| **`verify.js` (120g, single-thread)** | **111W-9L-0D** | **92.5%** | — | — | **1.02ms (6.7ms)** |
+| `rush` (Judy preset) | 91W-9L-0D | **91.0%** | +153.9 | 11.8s | 4.03ms (86.8ms) |
+| `sniper` (Judy #1 preset) | 84W-16L-0D | **84.0%** | +127.6 | 22.3s | 3.82ms (164.0ms) |
+| `phantom` (Judy preset) | 93W-7L-0D | **93.0%** | +161.2 | 14.5s | 3.87ms (178.7ms) |
+| `guardian` (Judy preset) | 97W-3L-0D | **97.0%** | +173.3 | 14.5s | 3.67ms (173.1ms) |
+| `gen15_beam2_nav08` (pre-migration) | 95W-5L-0D | **95.0%** | +170.9 | 13.0s | 3.37ms (108.8ms) |
+| `gen16_lava` (Terrain v1) | 62W-38L-0D | **62.0%** | +31.8 | 21.1s | 3.08ms (126.6ms) |
+| **All 4 Judy Presets Combined (400g)** | **365W-35L-0D** | **91.3%** | — | — | — |
+| **`verify.js` (120g, single-thread)** | **113W-7L-0D** | **94.2%** | — | — | **1.00ms (6.9ms)** |
 
 ### Mastery Meta Round-Robin (1,680 games, 30 pairs = 60g/matchup, seeds 8000–8029)
 
