@@ -1293,11 +1293,7 @@ function decide(s, m) {
     const closeOk = dFoe >= P.minShotDist || isPrism || me.power > 0 || me.ultFire > 0 || foe.hp <= myDmg;
     fire = sBest > thresh && closeOk;
 
-    if (fire && dFoe > 130 && !isPrism && sBest > thresh + 40 && foe.hp > myDmg) {
-      const slot = m.shotParity % 3;
-      if (slot === 1) bestAng += 0.042;
-      else if (slot === 2) bestAng -= 0.042;
-    }
+    // mixup disabled
     if (fire) m.shotParity++;
   }
 
