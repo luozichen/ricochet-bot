@@ -78,8 +78,8 @@ function pentanomialStats(penta, mu0, mu1) {
     const d = BUCKET_SCORES[i] - mu;
     vSum += penta[i] * d * d;
   }
-  // Regularize variance slightly for very small N to prevent divide-by-zero
-  const varP = Math.max(vSum / N, 1e-6);
+  // Bayesian variance regularization (4 pseudo-pairs) prevents low-variance early-stop glitches
+  const varP = Math.max((vSum + 0.25) / (N + 4), 0.005);
   // Fishtest Pentanomial GLRT LLR
   const llr = 0.5 * N * Math.log((varP + (mu - mu0) ** 2) / (varP + (mu - mu1) ** 2));
   const se = Math.sqrt(varP / N);
@@ -110,9 +110,9 @@ if (!isMainThread) {
   const pathB = resolveBotPath(args[1]);
   let mu0 = 0.50;
   let mu1 = 0.56; // ~+42 Elo target
-  let alpha = 0.10;
-  let beta = 0.10;
-  let maxPairs = 200;
+  let alpha = 0.05;
+  let beta = 0.05;
+  let maxPairs = 240;
   let startSeed = 1000;
   let numWorkers = Math.min(os.cpus().length, 32);
   let maxSteps = 2400;
@@ -210,8 +210,8 @@ if (!isMainThread) {
       penta[pts]++;
 
       const st = pentanomialStats(penta, mu0, mu1);
-      // Require at least 24 pairs before early stopping so pentanomial variance is stable
-      const canStop = pairsDone >= 24;
+      // Require at least 40 pairs (80 games) before early stopping so pentanomial variance is stable
+      const canStop = pairsDone >= 40;
 
       if (pairsDone % 8 === 0 || (canStop && (st.llr >= upper || st.llr <= lower)) || pairsDone >= maxPairs) {
         console.log(
