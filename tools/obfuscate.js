@@ -13,8 +13,11 @@ if (args.length < 2) {
 const inPath = path.resolve(args[0]);
 const outPath = path.resolve(args[1]);
 let banner = "CHALLENGER-I";
+let heavy = true;
 for (let i = 2; i < args.length; i++) {
   if (args[i] === "--banner") banner = args[++i];
+  else if (args[i] === "--light") heavy = false;
+  else if (args[i] === "--heavy") heavy = true;
 }
 
 let src = fs.readFileSync(inPath, "utf8");
@@ -47,26 +50,27 @@ for (const p of memList) {
   src = src.replace(new RegExp(`\\bm\\.${p}\\b`, "g"), `m.${memMap.get(p)}`);
 }
 
-// === Pass 3: Encode key strategy string literals into a shifted char-code table ===
-const secretStrings = [
-  "adaptive_ls", "adaptive", "lava", "storm", "ice",
-  "medkit", "power", "shield", "prism", "haste", "ricochet", "vamp", "cloak",
-];
-const shift = 7;
-const encodedTable = secretStrings.map((str) =>
-  Array.from(str).map((ch) => ch.charCodeAt(0) + shift)
-);
-const decoderFn = `const _T=${JSON.stringify(encodedTable)};const _S=(i)=>String.fromCharCode(..._T[i].map((c)=>c-${shift}));`;
-
-// Inject decoder right after `"use strict";`
-src = src.replace(`"use strict";`, `"use strict";\n  ${decoderFn}`);
-for (let i = 0; i < secretStrings.length; i++) {
-  const lit = JSON.stringify(secretStrings[i]);
-  src = src.split(lit).join(`_S(${i})`);
+// === Pass 3: Encode key strategy string literals (light mode only; heavy mode uses RC4 string array) ===
+if (!heavy) {
+  const secretStrings = [
+    "adaptive_ls", "adaptive", "lava", "storm", "ice",
+    "medkit", "power", "shield", "prism", "haste", "ricochet", "vamp", "cloak",
+  ];
+  const shift = 7;
+  const encodedTable = secretStrings.map((str) =>
+    Array.from(str).map((ch) => ch.charCodeAt(0) + shift)
+  );
+  const decoderFn = `const _T=${JSON.stringify(encodedTable)};const _S=(i)=>String.fromCharCode(..._T[i].map((c)=>c-${shift}));`;
+  src = src.replace(`"use strict";`, `"use strict";\n  ${decoderFn}`);
+  for (let i = 0; i < secretStrings.length; i++) {
+    const lit = JSON.stringify(secretStrings[i]);
+    src = src.split(lit).join(`_S(${i})`);
+  }
 }
 
 // === Pass 4: AST minification & identifier mangling via terser ===
 const tmpIn = path.join(path.dirname(outPath), ".tmp_obf_in.js");
+const tmpMid = path.join(path.dirname(outPath), ".tmp_obf_mid.js");
 const tmpOut = path.join(path.dirname(outPath), ".tmp_obf_out.js");
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
 fs.writeFileSync(tmpIn, src, "utf8");
@@ -74,40 +78,98 @@ fs.writeFileSync(tmpIn, src, "utf8");
 try {
   const nodeBinDir = path.dirname(process.execPath);
   const npxBin = path.join(nodeBinDir, "npx");
+  const env = { ...process.env, PATH: `${nodeBinDir}:/usr/bin:/bin` };
   execFileSync(
     npxBin,
     [
       "-y", "terser", tmpIn,
-      "-o", tmpOut,
+      "-o", tmpMid,
       "--compress", "passes=2,dead_code=true,drop_console=true",
       "--mangle", "toplevel=false",
+      "--mangle-props", "regex=/^(invLen2|minX|maxX|minY|maxY|vert|horiz|sc1|p1|los1|hasIt1|fvx|fvy|ldx|ldy|foeTurn|lastHpSum|lastZoneRefresh|lastFoeCell|lastMeCell|lastItCell|distBuf|foeDistBuf|meDistBuf|zDefIn|zMaybe|zTick|zCost|prevItems|prevPicks|shotParity|seenAt|ZG_W|ZG_H|segs|heap)$/",
     ],
-    {
-      stdio: "inherit",
-      env: { ...process.env, PATH: `${nodeBinDir}:/usr/bin:/bin` },
-    },
+    { stdio: "inherit", env },
   );
-  src = fs.readFileSync(tmpOut, "utf8");
+  src = fs.readFileSync(tmpMid, "utf8");
+
+  if (heavy) {
+    // === Pass 4b: Convert semantic/engine API property accesses to bracket strings ===
+    // so javascript-obfuscator encrypts every single one into its rotated base64 string array.
+    const apiProps = [
+      "ballLightnings", "iceArmorHp", "maxBounces", "ultStacks", "ultReady",
+      "ultStorm", "ultFire", "ultCd", "lightning", "ricochet", "debuffs",
+      "mastery", "bounces", "shield", "radius", "ammoCd", "cloak", "prism",
+      "power", "haste", "items", "zones", "balls", "paths", "points",
+      "timer", "stacks", "owner", "panic", "picks", "shock", "vamp",
+      "ammo", "slow", "mine", "fire", "type", "tick", "poly", "left",
+      "foe", "ice", "hp", "cd", "me",
+    ];
+    for (const p of apiProps) {
+      src = src.replace(new RegExp(`\\.${p}\\b`, "g"), `[${JSON.stringify(p)}]`);
+    }
+    fs.writeFileSync(tmpMid, src, "utf8");
+
+    // === Pass 5: Heavy obfuscation via javascript-obfuscator ===
+    execFileSync(
+      npxBin,
+      [
+        "-y", "javascript-obfuscator", tmpMid,
+        "--output", tmpOut,
+        "--compact", "true",
+        "--control-flow-flattening", "true",
+        "--control-flow-flattening-threshold", "0.45",
+        "--dead-code-injection", "false",
+        "--numbers-to-expressions", "true",
+        "--identifier-names-generator", "mangled",
+        "--string-array", "true",
+        "--string-array-encoding", "base64",
+        "--string-array-rotate", "true",
+        "--string-array-shuffle", "true",
+        "--string-array-threshold", "1",
+        "--string-array-wrappers-count", "1",
+        "--string-array-wrappers-chained-calls", "false",
+        "--transform-object-keys", "true",
+        "--rename-globals", "false",
+        "--reserved-names", "^decide$",
+        "--seed", "20261216",
+      ],
+      { stdio: "inherit", env },
+    );
+    src = fs.readFileSync(tmpOut, "utf8");
+  }
 } finally {
-  if (fs.existsSync(tmpIn)) fs.unlinkSync(tmpIn);
-  if (fs.existsSync(tmpOut)) fs.unlinkSync(tmpOut);
+  for (const f of [tmpIn, tmpMid, tmpOut]) {
+    if (fs.existsSync(f)) fs.unlinkSync(f);
+  }
 }
 
 const finalCode = `// ${banner}\n${src.trim()}\n`;
 fs.writeFileSync(outPath, finalCode, "utf8");
-console.log(`Obfuscated ${path.basename(inPath)} -> ${path.basename(outPath)} (${(finalCode.length / 1024).toFixed(2)} KiB / 128 KiB)`);
+const kb = finalCode.length / 1024;
+console.log(`Obfuscated ${path.basename(inPath)} -> ${path.basename(outPath)} (${kb.toFixed(2)} KiB / 128 KiB, mode=${heavy ? "heavy" : "light"})`);
+if (kb >= 128) {
+  console.error(`FAILED: size ${kb.toFixed(2)} KiB exceeds 128 KiB limit!`);
+  process.exit(1);
+}
 
-// === Pass 5: 100% Bit-Identity Verification vs Raw ===
+// === Pass 6: 100% Bit-Identity & Speed Verification vs Raw ===
 const fnRaw = loadBot(inPath).fn;
 const fnObf = loadBot(outPath).fn;
 let turns = 0, diffs = 0;
+let sumRaw = 0, sumObf = 0, maxObf = 0;
 for (let sd = 6100; sd < 6106; sd++) {
   const g = game(arena(sd));
   const mR = {}, mO = {}, mOpp = {};
   for (let st = 0; st < 600; st++) {
     const v0 = fastView(g, 0);
+    const t0 = performance.now();
     const rR = fnRaw(v0, mR);
+    sumRaw += performance.now() - t0;
+    const t1 = performance.now();
     const rO = fnObf(v0, mO);
+    const dtO = performance.now() - t1;
+    sumObf += dtO;
+    if (dtO > maxObf) maxObf = dtO;
     turns++;
     if (
       rR.dx !== rO.dx || rR.dy !== rO.dy ||
@@ -122,6 +184,7 @@ for (let sd = 6100; sd < 6106; sd++) {
   }
 }
 console.log(`Bit-identity verification: ${turns} turns, ${diffs} diffs`);
+console.log(`Timing: raw avg ${(sumRaw / turns).toFixed(2)}ms | obf avg ${(sumObf / turns).toFixed(2)}ms, max ${maxObf.toFixed(2)}ms (limit 600ms)`);
 if (diffs > 0) {
   console.error("FAILED bit-identity check!");
   process.exit(1);
