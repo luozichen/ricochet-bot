@@ -740,147 +740,161 @@ function decide(s, m) {
   const foeNextX = foe.x + m.fvx * 0.1;
   const foeNextY = foe.y + m.fvy * 0.1;
 
-  for (let ci = 0; ci < cands.length; ci++) {
-    const dx = cands[ci][0], dy = cands[ci][1];
-    const p1 = simTank(me.x, me.y, dx, dy, 10, foeVisible ? foe.x : undefined, foeVisible ? foe.y : undefined);
-    const v1x = (p1[0] - me.x) * 10, v1y = (p1[1] - me.y) * 10;
-    const p2 = simTank(p1[0], p1[1], dx, dy, 10, foeVisible ? foeNextX : undefined, foeVisible ? foeNextY : undefined);
+  // === 2-Ply Beam Search (p19_beam2_nav_p2) ===
+  const dirsP2Base = [
+    [1, 0], [0.7071, 0.7071], [0, 1], [-0.7071, 0.7071],
+    [-1, 0], [-0.7071, -0.7071], [0, -1], [0.7071, -0.7071], [0, 0]
+  ];
+
+  const evalPly2 = (p1, dx1, dy1, dx2, dy2, los1, hasIt1) => {
+    const p2 = simTank(p1[0], p1[1], dx2, dy2, 10, foeVisible ? foeNextX : undefined, foeVisible ? foeNextY : undefined);
     const v2x = (p2[0] - p1[0]) * 10, v2y = (p2[1] - p1[1]) * 10;
-    const p3 = simTank(p2[0], p2[1], dx, dy, 10);
+    const p3 = simTank(p2[0], p2[1], dx2, dy2, 10);
     const v3x = (p3[0] - p2[0]) * 10, v3y = (p3[1] - p2[1]) * 10;
-    const p4 = simTank(p3[0], p3[1], dx, dy, 10);
+    const p4 = simTank(p3[0], p3[1], dx2, dy2, 10);
     const v4x = (p4[0] - p3[0]) * 10, v4y = (p4[1] - p3[1]) * 10;
 
-    let sc = 0;
-
+    let sc2 = 0;
     for (let i = 0; i < haz.length; i++) {
       const sg = haz[i];
-      const r1 = segDist(sg, me.x, me.y, v1x, v1y, 0, 0.1);
-      if (r1[0] < 21.2 && me.shield <= r1[1] + 0.03) {
-        sc -= (P.dodgeUrgent - r1[1] * 50000) * cautious;
-      } else if (r1[0] < 33 && me.shield <= r1[1] + 0.05) {
-        sc -= (33 - r1[0]) * (33 - r1[0]) * P.dodgeSoft * cautious;
-      }
-
       const r2 = segDist(sg, p1[0], p1[1], v2x, v2y, 0.1, 0.2);
       if (r2[0] < 21.2 && me.shield <= r2[1] + 0.03) {
-        sc -= (P.dodgeMid - r2[1] * 8000) * cautious;
+        sc2 -= (P.dodgeMid - r2[1] * 8000) * cautious;
       } else if (r2[0] < 34 && me.shield <= r2[1] + 0.05) {
-        sc -= (34 - r2[0]) * (34 - r2[0]) * 10 * cautious;
+        sc2 -= (34 - r2[0]) * (34 - r2[0]) * 10 * cautious;
       }
-
       const r3 = segDist(sg, p2[0], p2[1], v3x, v3y, 0.2, 0.3);
       if (r3[0] < 21.5 && me.shield <= r3[1] + 0.03) {
-        sc -= 28000 * cautious;
+        sc2 -= 28000 * cautious;
       } else if (r3[0] < 30 && me.shield <= r3[1] + 0.05) {
-        sc -= (30 - r3[0]) * (30 - r3[0]) * 4.5 * cautious;
+        sc2 -= (30 - r3[0]) * (30 - r3[0]) * 4.5 * cautious;
       }
-
-      // Pure moving 4-step rollout (0..0.4s), zero stationary phantom cone!
       const r4m = segDist(sg, p3[0], p3[1], v4x, v4y, 0.3, 0.4);
       if (r4m[0] < 21.6 && me.shield <= r4m[1] + 0.03) {
-        sc -= 14000 * cautious;
+        sc2 -= 14000 * cautious;
       } else if (r4m[0] < 28 && me.shield <= r4m[1] + 0.05) {
-        sc -= (28 - r4m[0]) * (28 - r4m[0]) * 2.5 * cautious;
+        sc2 -= (28 - r4m[0]) * (28 - r4m[0]) * 2.5 * cautious;
       }
     }
 
     for (let i = 0; i < vHaz.length; i++) {
       const rv = segDist(vHaz[i], p1[0], p1[1], v2x, v2y, 0.1, 0.45);
-      if (rv[0] < 28) sc -= (28 - rv[0]) * (28 - rv[0]) * P.vHazWeight;
+      if (rv[0] < 28) sc2 -= (28 - rv[0]) * (28 - rv[0]) * P.vHazWeight;
     }
 
-    sc += zonePen(p1[0], p1[1], me.cd, hasDanger) + 0.4 * zonePen(p2[0], p2[1], me.cd, hasDanger);
+    sc2 += 0.4 * zonePen(p2[0], p2[1], me.cd, hasDanger);
+    if (hypot(dx2, dy2) > 0.5 && hypot(p2[0] - p1[0], p2[1] - p1[1]) < 4.5) {
+      sc2 -= P.stuckPen;
+    }
+    if (!hasIt1) {
+      for (let i = 0; i < items.length; i++) {
+        if (hypot(p2[0] - items[i].x, p2[1] - items[i].y) <= 29) sc2 += P.itemPickupBonus * 0.45;
+      }
+    }
+    if (!chasingItem && foeVisible && !foeAdv && !los1 && me.cd <= 0.25 && hasLOS(p2[0], p2[1], foe.x, foe.y)) {
+      sc2 += P.losReadyBonus;
+    }
+    
+    // Ply-2 lookahead positioning so 2-ply curves around walls/bullets toward goals!
+    if (chasingItem) {
+      sc2 -= queryNav(targetDistArr, p2[0], p2[1], navTargetX, navTargetY) * P.itemChaseWeight * 0.3;
+    } else if (foeVisible) {
+      const d2f = hypot(p2[0] - foeNextX, p2[1] - foeNextY);
+      if (foeAdv) {
+        sc2 += min(d2f, 380) * 0.58 * 0.3;
+      } else if (los1) {
+        sc2 -= abs(d2f - idealD) * 0.85 * 0.3;
+        if (d2f < P.minSafeDist) sc2 -= (P.minSafeDist - d2f) * P.closeRangePen * 0.3;
+      } else {
+        sc2 -= queryNav(targetDistArr, p2[0], p2[1], foe.x, foe.y) * P.navWeight * 0.3;
+      }
+    }
+    return sc2;
+  };
 
+  const ply1List = [];
+  for (let ci = 0; ci < cands.length; ci++) {
+    const dx = cands[ci][0], dy = cands[ci][1];
+    const p1 = simTank(me.x, me.y, dx, dy, 10, foeVisible ? foe.x : undefined, foeVisible ? foe.y : undefined);
+    const v1x = (p1[0] - me.x) * 10, v1y = (p1[1] - me.y) * 10;
+
+    let sc1 = 0;
+    for (let i = 0; i < haz.length; i++) {
+      const sg = haz[i];
+      const r1 = segDist(sg, me.x, me.y, v1x, v1y, 0, 0.1);
+      if (r1[0] < 21.2 && me.shield <= r1[1] + 0.03) {
+        sc1 -= (P.dodgeUrgent - r1[1] * 50000) * cautious;
+      } else if (r1[0] < 33 && me.shield <= r1[1] + 0.05) {
+        sc1 -= (33 - r1[0]) * (33 - r1[0]) * P.dodgeSoft * cautious;
+      }
+    }
+
+    sc1 += zonePen(p1[0], p1[1], me.cd, hasDanger);
     const clr = min(p1[0] - 16, W - 16 - p1[0], p1[1] - 16, H - 16 - p1[1]);
-    if (clr < 26) sc -= (26 - clr) * P.wallMarginPen;
+    if (clr < 26) sc1 -= (26 - clr) * P.wallMarginPen;
 
-    if (hypot(dx, dy) > 0.5 && hypot(p2[0] - p1[0], p2[1] - p1[1]) < 4.5) {
-      sc -= P.stuckPen;
-    }
-
+    let hasIt1 = false;
     for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      if (hypot(p1[0] - it.x, p1[1] - it.y) <= 29) sc += P.itemPickupBonus;
-      else if (hypot(p2[0] - it.x, p2[1] - it.y) <= 29) sc += P.itemPickupBonus * 0.45;
+      if (hypot(p1[0] - items[i].x, p1[1] - items[i].y) <= 29) {
+        sc1 += P.itemPickupBonus;
+        hasIt1 = true;
+      }
     }
 
     const d1f = hypot(p1[0] - foe.x, p1[1] - foe.y);
+    let los1 = false;
     if (chasingItem) {
-      sc -= queryNav(targetDistArr, p1[0], p1[1], navTargetX, navTargetY) * P.itemChaseWeight;
-      if (d1f < P.minSafeDist && me.shield <= 0.2) sc -= (P.minSafeDist - d1f) * 2.5;
+      sc1 -= queryNav(targetDistArr, p1[0], p1[1], navTargetX, navTargetY) * P.itemChaseWeight;
+      if (d1f < P.minSafeDist && me.shield <= 0.2) sc1 -= (P.minSafeDist - d1f) * 2.5;
     } else if (!foeVisible) {
-      sc -= queryNav(targetDistArr, p1[0], p1[1], foe.x, foe.y) * 1.4;
+      sc1 -= queryNav(targetDistArr, p1[0], p1[1], foe.x, foe.y) * 1.4;
     } else {
-      const los1 = hasLOS(p1[0], p1[1], foe.x, foe.y);
+      los1 = hasLOS(p1[0], p1[1], foe.x, foe.y);
       if (foeAdv) {
-        if (!los1) sc += 75;
-        sc += min(d1f, 380) * 0.58;
-        sc += ((p1[0] - me.x) * stx + (p1[1] - me.y) * sty) * 2.2;
+        if (!los1) sc1 += 75;
+        sc1 += min(d1f, 380) * 0.58;
+        sc1 += ((p1[0] - me.x) * stx + (p1[1] - me.y) * sty) * 2.2;
       } else if (!los1) {
-        sc -= queryNav(targetDistArr, p1[0], p1[1], foe.x, foe.y) * P.navWeight;
-        if (me.cd <= 0.25 && hasLOS(p2[0], p2[1], foe.x, foe.y)) sc += P.losReadyBonus;
-        else if (me.cd > 0.28 && !foe.locked && foe.cd <= 0.2 && me.shield <= 0.2) sc += P.coverOnCdBonus;
+        sc1 -= queryNav(targetDistArr, p1[0], p1[1], foe.x, foe.y) * P.navWeight;
+        if (me.cd > 0.28 && !foe.locked && foe.cd <= 0.2 && me.shield <= 0.2) sc1 += P.coverOnCdBonus;
       } else {
-        sc -= abs(d1f - idealD) * 0.85;
-        sc += ((p1[0] - me.x) * stx + (p1[1] - me.y) * sty) * P.strafeWeight;
-        if (d1f < P.minSafeDist) sc -= (P.minSafeDist - d1f) * P.closeRangePen;
-        if (me.cd <= 0.2) sc += 40;
+        sc1 -= abs(d1f - idealD) * 0.85;
+        sc1 += ((p1[0] - me.x) * stx + (p1[1] - me.y) * sty) * P.strafeWeight;
+        if (d1f < P.minSafeDist) sc1 -= (P.minSafeDist - d1f) * P.closeRangePen;
+        if (me.cd <= 0.2) sc1 += 40;
       }
     }
 
-    sc += P.momentumWeight * (dx * m.ldx + dy * m.ldy);
-
-    if (sc > bestSc) {
-      bestSc = sc;
+    sc1 += P.momentumWeight * (dx * m.ldx + dy * m.ldy);
+    // Straight-line continuation (exact gen13 1-ply baseline)
+    const scStraight = sc1 + evalPly2(p1, dx, dy, dx, dy, los1, hasIt1);
+    if (scStraight > bestSc) {
+      bestSc = scStraight;
       bestDx = dx;
       bestDy = dy;
     }
+    ply1List.push({ dx, dy, p1, sc1, scStraight, los1, hasIt1 });
   }
 
-  // Emergency 2-step turn search if EVERY straight-line candidate takes a hard hit (e.g. Prism/crossfire trap)
-  if (bestSc < -8000 && haz.length > 0) {
-    const dirs8 = [
-      [1, 0], [0.707, 0.707], [0, 1], [-0.707, 0.707],
-      [-1, 0], [-0.707, -0.707], [0, -1], [0.707, -0.707], [0, 0]
-    ];
-    let best2Sc = bestSc;
-    for (let i1 = 0; i1 < dirs8.length; i1++) {
-      const d1x = dirs8[i1][0], d1y = dirs8[i1][1];
-      const q1 = simTank(me.x, me.y, d1x, d1y, 10, foeVisible ? foe.x : undefined, foeVisible ? foe.y : undefined);
-      const qv1x = (q1[0] - me.x) * 10, qv1y = (q1[1] - me.y) * 10;
-      let sc1 = zonePen(q1[0], q1[1], me.cd, true);
-      for (let h = 0; h < haz.length; h++) {
-        const sg = haz[h];
-        const r1 = segDist(sg, me.x, me.y, qv1x, qv1y, 0, 0.1);
-        if (r1[0] < 21.2 && me.shield <= r1[1] + 0.03) sc1 -= (P.dodgeUrgent - r1[1] * 50000) * cautious;
-        else if (r1[0] < 33 && me.shield <= r1[1] + 0.05) sc1 -= (33 - r1[0]) * (33 - r1[0]) * P.dodgeSoft * cautious;
-      }
-      if (sc1 < best2Sc) continue;
-      for (let i2 = 0; i2 < dirs8.length; i2++) {
-        const d2x = dirs8[i2][0], d2y = dirs8[i2][1];
-        const q2 = simTank(q1[0], q1[1], d2x, d2y, 10, foeVisible ? foeNextX : undefined, foeVisible ? foeNextY : undefined);
-        const qv2x = (q2[0] - q1[0]) * 10, qv2y = (q2[1] - q1[1]) * 10;
-        const q3 = simTank(q2[0], q2[1], d2x, d2y, 10);
-        const qv3x = (q3[0] - q2[0]) * 10, qv3y = (q3[1] - q2[1]) * 10;
-        let sc2 = sc1 + 0.4 * zonePen(q2[0], q2[1], me.cd, true);
-        for (let h = 0; h < haz.length; h++) {
-          const sg = haz[h];
-          const r2 = segDist(sg, q1[0], q1[1], qv2x, qv2y, 0.1, 0.2);
-          if (r2[0] < 21.2 && me.shield <= r2[1] + 0.03) sc2 -= (P.dodgeMid - r2[1] * 8000) * cautious;
-          else if (r2[0] < 34 && me.shield <= r2[1] + 0.05) sc2 -= (34 - r2[0]) * (34 - r2[0]) * 10 * cautious;
-          const r3 = segDist(sg, q2[0], q2[1], qv3x, qv3y, 0.2, 0.3);
-          if (r3[0] < 21.5 && me.shield <= r3[1] + 0.03) sc2 -= 28000 * cautious;
-          else if (r3[0] < 30 && me.shield <= r3[1] + 0.05) sc2 -= (30 - r3[0]) * (30 - r3[0]) * 4.5 * cautious;
-        }
-        if (sc2 > best2Sc) {
-          best2Sc = sc2;
-          bestDx = d1x;
-          bestDy = d1y;
+  // Expand Top-6 Ply-1 nodes across 9 Ply-2 turning continuations!
+  if (true) {
+    ply1List.sort((a, b) => b.sc1 - a.sc1);
+    const kLim = min(6, ply1List.length);
+    for (let bi = 0; bi < kLim; bi++) {
+      const node = ply1List[bi];
+      if (node.sc1 < bestSc - 50000) break;
+      for (let d2i = 0; d2i < dirsP2Base.length; d2i++) {
+        const d2x = dirsP2Base[d2i][0], d2y = dirsP2Base[d2i][1];
+        const tot = node.sc1 + evalPly2(node.p1, node.dx, node.dy, d2x, d2y, node.los1, node.hasIt1);
+        if (tot > bestSc) {
+          bestSc = tot;
+          bestDx = node.dx;
+          bestDy = node.dy;
         }
       }
     }
   }
+
   const ml = hypot(bestDx, bestDy);
   if (ml > 1) { bestDx /= ml; bestDy /= ml; }
   m.ldx = bestDx;

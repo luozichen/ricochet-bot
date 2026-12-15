@@ -2,10 +2,10 @@
 
 All tests run on Judy's exact unmodified engine (`vendor/ricochet-arena`, commit `17e897e`: corner spawns, 60s no-damage draw rule, 3-ring walls, distance-scaled 3–10s buffs).
 
-## Current Master (`bot.js` — `gen13_vhaz_half_lead`)
-- **Size**: `38.7 KiB` / `128 KiB` limit
-- **Speed**: `~0.80–1.15 ms` avg turn (`< 68 ms` max / `600 ms` limit)
-- **Upgrade over `gen12`**: Added the **half-lead** predicted enemy ray (`aH`) into moving `vHaz` alongside static & full-lead — **+16 Elo (52.25%, 96.7% conf across 800 games, `259W-223L`, `37 WW` vs `27 LL`)**, 2 lines of code, zero speed cost.
+## Current Master (`bot.js` — `gen14_beam2_search`)
+- **Size**: `38.5 KiB` / `128 KiB` limit
+- **Speed**: `~1.3–1.9 ms` avg turn (`< 160 ms` max / `600 ms` limit)
+- **Upgrade over `gen13`**: True **2-Ply Beam Search** (Top-6 Ply-1 × 10 Ply-2 turning trajectories with `0.30 × nav/combat(p2)` lookahead) — **+20 Elo (52.9%, 98.0% conf across 800 games, `297W-251L`, `51 WW` vs `38 LL`, `86 WD` vs `66 LD`)**.
 - **Progression Benchmark (`gen10` base, 100 games each)**:
 
 | Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
@@ -164,3 +164,6 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p18_vhaz_hybrid_close` | `gen13` | 96 | 28-39-29 | 44.3% | Ptnml `[8,9,20,8,3]` | -3.01 | **REJECTED** (-40 Elo) | Pure moving `vHaz` beats stationary even at `<120px` |
 | 2026-12-15 | `p18_buff_deny_tighter` | `gen13` | 300 | 89-83-128 | 51.0% | Ptnml `[11,17,88,23,11]` | -3.29 | **REJECTED** (+7 Elo) | Slight positive, below +42 Elo bar |
 | 2026-12-15 | `p18_aim_mixup_032` | `gen13` | 114 | 37-43-34 | 47.4% | Ptnml `[4,14,27,8,4]` | -3.07 | **REJECTED** (-18 Elo) | `±0.042 rad` is the exact peak (beats both `0.032` and `0.058`!) |
+| 2026-12-16 | `p19_beam2_exact_always` | `gen13` | 400 | 139-127-134 | 51.5% | Ptnml `[18,38,80,42,22]` | -2.38 | Positive (+10 Elo) | Top-6×10 2-ply without `navP2` |
+| 2026-12-16 | `p19_beam2_danger_only` | `gen13` | 300 | 97-86-117 | 51.8% | Ptnml `[10,27,70,28,15]` | — | Positive (+12 Elo) | Run 1 59.2% (92g) + Run 2 48.6% (208g); without `navP2` Ply 2 turns away from goal |
+| 2026-12-16 | **`p19_beam2_nav_p2`** | `gen13` | **800** | **297-251-252** | **52.9%** | Ptnml `[38,66,159,86,51]` | — | **PROMOTED (+20 Elo, 98.0% conf, p=0.020!)** | True 2-Ply Beam Search (Top-6×10 + `0.30*nav/combat(p2)`); Run 1: 400g 53.1% + Run 2: 400g 52.6% -> **`gen14_beam2_search`** |
