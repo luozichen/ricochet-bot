@@ -100,3 +100,8 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p6_shield_drop_prefire` | `gen9` | 48 | 13-14-21 | 49.0% | Ptnml `[0,5,15,4,0]` | -2.26 | **REJECTED** (-7 Elo) | Too rare / slight early-fire bias |
 | 2026-12-15 | `p6_pickup_far_edge` | `gen9` | 178 | 54-53-71 | 50.3% | Ptnml `[8,15,40,20,6]` | -2.22 | **REJECTED** (+2 Elo) | Negligible gain |
 | 2026-12-15 | `p6_hit_dmg_only` | `gen9` | 48 | 11-13-24 | 47.9% | Ptnml `[0,3,20,1,0]` | -5.53 | **REJECTED** (-14 Elo) | Scaling hard-hit dodge weights by `b.damage` distorted clean dodge geometry |
+| 2026-12-15 | `p7_item_snipe_hyp` | `gen10` | 50 | 14-26-10 | 38.0% | Ptnml `[6,5,10,3,1]` | -2.28 | **REJECTED** (-85 Elo) | Overriding `hpBlend` with 0.94 item-goal ignored jukes |
+| 2026-12-15 | `p7_anti_corner` | `gen10` | 208 | 68-66-74 | 50.5% | Ptnml `[8,18,53,14,11]` | -2.37 | **REJECTED** (+3 Elo) | Neutral |
+| 2026-12-15 | `p7_peek_cover` | `gen10` | 70 | 22-21-27 | 50.7% | Ptnml `[1,1,30,2,1]` | -2.29 | **REJECTED** (+5 Elo) | Neutral / rare trigger |
+| 2026-12-15 | `p7_rollout_24ang` | `gen10` | 292 | 100-97-95 | 50.5% | Ptnml `[19,24,57,27,19]` | -2.46 | **REJECTED** (+4 Elo) | 16 angles + bullet perps + goal angle already saturated |
+| 2026-12-15 | `p7_prism_extras` | `gen10` | 78 | 26-31-21 | 46.8% | Ptnml `[3,10,17,7,2]` | -2.31 | **REJECTED** (-22 Elo) | Explicit `±0.12/±0.24` offsets fired off-center Prism rays too eagerly |
