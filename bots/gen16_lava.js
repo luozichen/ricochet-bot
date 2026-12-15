@@ -185,6 +185,11 @@ function decide(s, m) {
     m.heap = new Int32Array(GN * 4);
     m.lastFoeCell = -1; m.lastItCell = -1; m.lastMeCell = -1;
     m.lastZoneRefresh = -99;
+    m.ZG_W = Math.ceil(W / 16);
+    m.ZG_H = Math.ceil(H / 16);
+    m.zDefIn = new Uint8Array(m.ZG_W * m.ZG_H);
+    m.zMaybe = new Uint8Array(m.ZG_W * m.ZG_H);
+    m.zTick = new Int32Array(m.ZG_W * m.ZG_H);
     m.ldx = 0; m.ldy = 0;
     m.side = me.x < W * 0.5 ? 1 : -1;
     m.prevItems = [];
@@ -236,15 +241,91 @@ function decide(s, m) {
     return false;
   }
 
-  // Returns bitmask: 1=lava, 2=ice, 4=storm
+  // Lazy 100% bit-identical 16px cell cache (only evaluates ~25 cells touched near tank per turn!)
+  const ZG_W = m.ZG_W, ZG_H = m.ZG_H, zDefIn = m.zDefIn, zMaybe = m.zMaybe, zTick = m.zTick;
+  const curZTick = m.tick;
+
+  function fillZCell(idx, gx, gy) {
+    zTick[idx] = curZTick;
+    const cx = gx * 16 + 8;
+    const cy = gy * 16 + 8;
+    let defIn = 0, maybe = 0;
+    for (let zi = 0; zi < zones.length; zi++) {
+      const z = zones[zi];
+      const bit = z.type === "lava" ? 1 : z.type === "ice" ? 2 : 4;
+      if (defIn & bit) continue;
+      if (cx < z.x - 28 || cx > z.x + z.w + 28 || cy < z.y - 28 || cy > z.y + z.h + 28) continue;
+      const poly = z.poly;
+      if (!poly || poly.length < 3) {
+        const rx = cx < z.x ? z.x : cx > z.x + z.w ? z.x + z.w : cx;
+        const ry = cy < z.y ? z.y : cy > z.y + z.h ? z.y + z.h : cy;
+        const d2 = (cx - rx) * (cx - rx) + (cy - ry) * (cy - ry);
+        if (d2 <= 16) { defIn |= bit; maybe |= bit; }
+        else if (d2 <= 784) maybe |= bit;
+      } else {
+        const inside = pointInPoly(cx, cy, poly);
+        if (inside) {
+          defIn |= bit; maybe |= bit;
+        } else {
+          let minD2 = 1e9;
+          for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+            const ax = poly[j][0], ay = poly[j][1];
+            const bx = poly[i][0], by = poly[i][1];
+            const u = bx - ax, v = by - ay;
+            const denom = u * u + v * v;
+            let t = denom > 1e-6 ? ((cx - ax) * u + (cy - ay) * v) / denom : 0;
+            if (t < 0) t = 0; else if (t > 1) t = 1;
+            const dx = cx - ax - t * u, dy = cy - ay - t * v;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < minD2) {
+              minD2 = d2;
+              if (minD2 <= 16) break;
+            }
+          }
+          if (minD2 <= 16) { defIn |= bit; maybe |= bit; }
+          else if (minD2 <= 784) maybe |= bit;
+        }
+      }
+    }
+    zDefIn[idx] = defIn;
+    zMaybe[idx] = maybe;
+  }
+
+  // Returns bitmask: 1=lava, 2=ice, 4=storm (100% exact, O(1) after first touch per cell!)
   function zoneMaskAt(x, y) {
-    let mask = 0;
+    let gx = x >> 4;
+    let gy = y >> 4;
+    if (gx < 0) gx = 0; else if (gx >= ZG_W) gx = ZG_W - 1;
+    if (gy < 0) gy = 0; else if (gy >= ZG_H) gy = ZG_H - 1;
+    const idx = gy * ZG_W + gx;
+    if (zTick[idx] !== curZTick) fillZCell(idx, gx, gy);
+    const maybe = zMaybe[idx];
+    if (!maybe) return 0;
+    let mask = zDefIn[idx];
+    const ambig = maybe & ~mask;
+    if (!ambig) return mask;
     for (let i = 0; i < zones.length; i++) {
       const z = zones[i];
       const bit = z.type === "lava" ? 1 : z.type === "ice" ? 2 : 4;
-      if ((mask & bit) === 0 && touchesZone(x, y, z)) mask |= bit;
+      if ((ambig & bit) && (mask & bit) === 0 && touchesZone(x, y, z)) mask |= bit;
     }
     return mask;
+  }
+
+  function isOnIceExact(x, y) {
+    let gx = x >> 4;
+    let gy = y >> 4;
+    if (gx < 0) gx = 0; else if (gx >= ZG_W) gx = ZG_W - 1;
+    if (gy < 0) gy = 0; else if (gy >= ZG_H) gy = ZG_H - 1;
+    const idx = gy * ZG_W + gx;
+    if (zTick[idx] !== curZTick) fillZCell(idx, gx, gy);
+    if ((zMaybe[idx] & 2) === 0) return false;
+    if (zDefIn[idx] & 2) return true;
+    for (let i = 0; i < zones.length; i++) {
+      const z = zones[i];
+      if (z.type === "ice" && touchesZone(x, y, z)) return true;
+    }
+    return false;
   }
 
   // Periodically refresh dynamic Dijkstra zone costs as zones expand (every 2.0s)
@@ -324,7 +405,7 @@ function decide(s, m) {
     const baseK = customBase !== undefined ? customBase : meSpeedBase;
     const iceK = customIce !== undefined ? customIce : meIceSpeed;
     for (let sIdx = 0; sIdx < steps; sIdx++) {
-      const onIce = (zoneMaskAt(x, y) & 2) !== 0;
+      const onIce = isOnIceExact(x, y);
       const k = onIce ? iceK : baseK;
       let nx = x + dx * k;
       let ny = y + dy * k;

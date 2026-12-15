@@ -35,7 +35,7 @@ function decide(s, m) {
     "stormPenCd": 165,
     "icePenDanger": 1450,
     "icePenSafe": 480,
-    "ownZoneFarmBonus": 185,
+    "ownZoneFarmBonus": 360,
     "wallMarginPen": 3.1,
     "stuckPen": 38,
     "momentumWeight": 3.1,
@@ -185,6 +185,11 @@ function decide(s, m) {
     m.heap = new Int32Array(GN * 4);
     m.lastFoeCell = -1; m.lastItCell = -1; m.lastMeCell = -1;
     m.lastZoneRefresh = -99;
+    m.ZG_W = Math.ceil(W / 16);
+    m.ZG_H = Math.ceil(H / 16);
+    m.zDefIn = new Uint8Array(m.ZG_W * m.ZG_H);
+    m.zMaybe = new Uint8Array(m.ZG_W * m.ZG_H);
+    m.zTick = new Int32Array(m.ZG_W * m.ZG_H);
     m.ldx = 0; m.ldy = 0;
     m.side = me.x < W * 0.5 ? 1 : -1;
     m.prevItems = [];
@@ -236,15 +241,91 @@ function decide(s, m) {
     return false;
   }
 
-  // Returns bitmask: 1=lava, 2=ice, 4=storm
+  // Lazy 100% bit-identical 16px cell cache (only evaluates ~25 cells touched near tank per turn!)
+  const ZG_W = m.ZG_W, ZG_H = m.ZG_H, zDefIn = m.zDefIn, zMaybe = m.zMaybe, zTick = m.zTick;
+  const curZTick = m.tick;
+
+  function fillZCell(idx, gx, gy) {
+    zTick[idx] = curZTick;
+    const cx = gx * 16 + 8;
+    const cy = gy * 16 + 8;
+    let defIn = 0, maybe = 0;
+    for (let zi = 0; zi < zones.length; zi++) {
+      const z = zones[zi];
+      const bit = z.type === "lava" ? 1 : z.type === "ice" ? 2 : 4;
+      if (defIn & bit) continue;
+      if (cx < z.x - 28 || cx > z.x + z.w + 28 || cy < z.y - 28 || cy > z.y + z.h + 28) continue;
+      const poly = z.poly;
+      if (!poly || poly.length < 3) {
+        const rx = cx < z.x ? z.x : cx > z.x + z.w ? z.x + z.w : cx;
+        const ry = cy < z.y ? z.y : cy > z.y + z.h ? z.y + z.h : cy;
+        const d2 = (cx - rx) * (cx - rx) + (cy - ry) * (cy - ry);
+        if (d2 <= 16) { defIn |= bit; maybe |= bit; }
+        else if (d2 <= 784) maybe |= bit;
+      } else {
+        const inside = pointInPoly(cx, cy, poly);
+        if (inside) {
+          defIn |= bit; maybe |= bit;
+        } else {
+          let minD2 = 1e9;
+          for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+            const ax = poly[j][0], ay = poly[j][1];
+            const bx = poly[i][0], by = poly[i][1];
+            const u = bx - ax, v = by - ay;
+            const denom = u * u + v * v;
+            let t = denom > 1e-6 ? ((cx - ax) * u + (cy - ay) * v) / denom : 0;
+            if (t < 0) t = 0; else if (t > 1) t = 1;
+            const dx = cx - ax - t * u, dy = cy - ay - t * v;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < minD2) {
+              minD2 = d2;
+              if (minD2 <= 16) break;
+            }
+          }
+          if (minD2 <= 16) { defIn |= bit; maybe |= bit; }
+          else if (minD2 <= 784) maybe |= bit;
+        }
+      }
+    }
+    zDefIn[idx] = defIn;
+    zMaybe[idx] = maybe;
+  }
+
+  // Returns bitmask: 1=lava, 2=ice, 4=storm (100% exact, O(1) after first touch per cell!)
   function zoneMaskAt(x, y) {
-    let mask = 0;
+    let gx = x >> 4;
+    let gy = y >> 4;
+    if (gx < 0) gx = 0; else if (gx >= ZG_W) gx = ZG_W - 1;
+    if (gy < 0) gy = 0; else if (gy >= ZG_H) gy = ZG_H - 1;
+    const idx = gy * ZG_W + gx;
+    if (zTick[idx] !== curZTick) fillZCell(idx, gx, gy);
+    const maybe = zMaybe[idx];
+    if (!maybe) return 0;
+    let mask = zDefIn[idx];
+    const ambig = maybe & ~mask;
+    if (!ambig) return mask;
     for (let i = 0; i < zones.length; i++) {
       const z = zones[i];
       const bit = z.type === "lava" ? 1 : z.type === "ice" ? 2 : 4;
-      if ((mask & bit) === 0 && touchesZone(x, y, z)) mask |= bit;
+      if ((ambig & bit) && (mask & bit) === 0 && touchesZone(x, y, z)) mask |= bit;
     }
     return mask;
+  }
+
+  function isOnIceExact(x, y) {
+    let gx = x >> 4;
+    let gy = y >> 4;
+    if (gx < 0) gx = 0; else if (gx >= ZG_W) gx = ZG_W - 1;
+    if (gy < 0) gy = 0; else if (gy >= ZG_H) gy = ZG_H - 1;
+    const idx = gy * ZG_W + gx;
+    if (zTick[idx] !== curZTick) fillZCell(idx, gx, gy);
+    if ((zMaybe[idx] & 2) === 0) return false;
+    if (zDefIn[idx] & 2) return true;
+    for (let i = 0; i < zones.length; i++) {
+      const z = zones[i];
+      if (z.type === "ice" && touchesZone(x, y, z)) return true;
+    }
+    return false;
   }
 
   // Periodically refresh dynamic Dijkstra zone costs as zones expand (every 2.0s)
@@ -324,7 +405,7 @@ function decide(s, m) {
     const baseK = customBase !== undefined ? customBase : meSpeedBase;
     const iceK = customIce !== undefined ? customIce : meIceSpeed;
     for (let sIdx = 0; sIdx < steps; sIdx++) {
-      const onIce = (zoneMaskAt(x, y) & 2) !== 0;
+      const onIce = isOnIceExact(x, y);
       const k = onIce ? iceK : baseK;
       let nx = x + dx * k;
       let ny = y + dy * k;
@@ -679,7 +760,7 @@ function decide(s, m) {
   }
 
   // Farm our own Mastery terrain when we need stacks for Ult / Elemental Ammo!
-  const needStacks = (me.ultStacks || 0) < 5 && (me.ultCd || 0) <= 3.0 && !(me.ultFire > 0) && !(me.iceArmorHp > 0) && !(me.ultStorm > 0);
+  const needStacks = (me.ultStacks || 0) < 5 && (me.ultCd || 0) <= 4.0 && !(me.ultFire > 0) && !(me.iceArmorHp > 0) && !(me.ultStorm > 0);
   if (needStacks) {
     const myBit = myMastery === "lava" ? 1 : myMastery === "ice" ? 2 : 4;
     const alreadyInOwn = (zoneMaskAt(me.x, me.y) & myBit) !== 0;
@@ -690,7 +771,7 @@ function decide(s, m) {
         const zx = clamp(z.x + z.w * 0.5, 28, W - 28);
         const zy = clamp(z.y + z.h * 0.5, 28, H - 28);
         const myD = queryNav(m.meDistBuf, zx, zy, me.x, me.y);
-        const urgency = (5 - (me.ultStacks || 0)) * 22 + ((me.ultCd || 0) <= 0.5 ? 55 : 0);
+        const urgency = (5 - (me.ultStacks || 0)) * 28 + ((me.ultCd || 0) <= 0.5 ? 95 : 0);
         const score = P.ownZoneFarmBonus + urgency - myD * P.itemDistDecay;
         if (score > bestTargetScore) {
           bestTargetScore = score;
@@ -703,8 +784,8 @@ function decide(s, m) {
   let navTargetX = foe.x, navTargetY = foe.y;
   let chasingItem = false;
   const timeToSpawn = 5 - (s.t % 5);
-  const myBuffCount = (me.shield > 0.5 ? 1 : 0) + (me.power > 0.5 ? 1 : 0) + (me.prism > 0.5 ? 1 : 0) + (me.ultFire > 0.5 ? 1 : 0);
-  const foeBuffCount = (foe.shield > 0.5 ? 1 : 0) + (foe.power > 0.5 ? 1 : 0) + (foe.prism > 0.5 ? 1 : 0) + (foe.ultFire > 0.5 ? 1 : 0);
+  const myBuffCount = (me.shield > 0.5 ? 1 : 0) + (me.power > 0.5 ? 1 : 0) + (me.prism > 0.5 ? 1 : 0) + (me.ultFire > 0.5 ? 2 : 0) + (me.ultStorm > 0.5 ? 1.5 : 0) + (me.iceArmorHp > 0 ? 1 : 0) + (me.haste > 0.5 ? 0.6 : 0) + (me.vamp > 0.5 ? 0.6 : 0) + (me.ricochet > 0.5 ? 0.5 : 0);
+  const foeBuffCount = (foe.shield > 0.5 ? 1 : 0) + (foe.power > 0.5 ? 1 : 0) + (foe.prism > 0.5 ? 1 : 0) + (foe.ultFire > 0.5 ? 2 : 0) + (foe.ultStorm > 0.5 ? 1.5 : 0) + (foe.iceArmorHp > 0 ? 1 : 0) + (foe.haste > 0.5 ? 0.6 : 0) + (foe.vamp > 0.5 ? 0.6 : 0) + (foe.ricochet > 0.5 ? 0.5 : 0);
   const stagingCenter = !bestTarget && myBuffCount < 2 && (items.length === 0 || timeToSpawn < 1.8);
 
   if (bestTarget && bestTargetScore > 12) {
@@ -804,9 +885,11 @@ function decide(s, m) {
   const toGoalAng = atan2(navTargetY - me.y, navTargetX - me.x);
   cands.push([cos(toGoalAng), sin(toGoalAng)]);
 
-  const weAdv = me.ultFire > 0.5 || myBuffCount >= 2 || myBuffCount > foeBuffCount;
-  const foeAdv = !foeAboutToPick && (foe.ultFire > 0.5 || foeBuffCount > myBuffCount);
-  const idealD = foeAboutToPick ? min(150, P.idealDist) : foeAdv ? P.idealDistDef : weAdv ? P.idealDistAdv : P.idealDist;
+  const foePanicking = foeVisible && (foe.panic || 0) > 0.3;
+  const foeNearShatter = foeVisible && (foe.iceArmorHp || 0) > 0 && (foe.iceArmorHp || 0) <= 38;
+  const weAdv = foePanicking || me.ultFire > 0.5 || myBuffCount >= 2 || myBuffCount > foeBuffCount + 0.4;
+  const foeAdv = !foePanicking && !foeAboutToPick && (foe.ultFire > 0.5 || foeBuffCount > myBuffCount + 0.4);
+  const idealD = foeNearShatter ? max(195, P.idealDist) : foePanicking ? 110 : foeAboutToPick ? min(150, P.idealDist) : foeAdv ? P.idealDistDef : weAdv ? P.idealDistAdv : P.idealDist;
 
   const strafeDir = ((floor(s.t / 2.1) + (m.side > 0 ? 0 : 1) + floor(m.stale / 20)) & 1) ? 1 : -1;
   const stx = (-(foe.y - me.y) / (dFoe || 1)) * strafeDir;
@@ -822,7 +905,7 @@ function decide(s, m) {
     if ((zm & 1) && myMastery !== "lava") p -= P.lavaPen;
     if ((zm & 2) && myMastery !== "ice") p -= (me.iceArmorHp > 0 ? 140 : (danger ? P.icePenDanger : P.icePenSafe));
     if ((zm & 4) && myMastery !== "storm") p -= (cd < 0.35 && !chasingItem ? P.stormPenReady : P.stormPenCd);
-    if ((zm & ownBit) && needStacks) p += 65;
+    if ((zm & ownBit) && needStacks) p += 210;
     return p;
   };
 
@@ -987,7 +1070,7 @@ function decide(s, m) {
   let ult = false;
   if (me.ultReady) {
     if (myMastery === "lava") {
-      if (foeVisible && dFoe < 450) ult = true;
+      if ((foeVisible && dFoe < 620) || dFoe < 340) ult = true;
     } else if (myMastery === "ice") {
       if (me.hp < 175 || hasDanger || (foeVisible && dFoe < 280)) ult = true;
     } else if (myMastery === "storm") {
@@ -1139,8 +1222,15 @@ function decide(s, m) {
 
     let thresh = (me.power > 0 || isPrism || me.ultFire > 0) ? P.fireThreshBuff : P.fireThreshNorm;
     if (m.stale > 28) thresh = min(thresh, P.fireThreshStale);
+    if (foePanicking) thresh = min(thresh, 70);
     if (me.cloak > 0.6) {
-      thresh = foe.hp <= myDmg ? 440 : P.cloakFireThresh;
+      let backstabOk = false;
+      if (dFoe <= 135 && foe.angle !== undefined) {
+        let ad = abs(atan2(foe.y - me.y, foe.x - me.x) - foe.angle) % TAU;
+        if (ad > PI) ad = TAU - ad;
+        if (ad < PI * 0.45) backstabOk = true;
+      }
+      thresh = backstabOk ? 220 : (foe.hp <= myDmg ? 440 : P.cloakFireThresh);
     }
     const closeOk = dFoe >= P.minShotDist || isPrism || me.power > 0 || me.ultFire > 0 || foe.hp <= myDmg;
     fire = sBest > thresh && closeOk;

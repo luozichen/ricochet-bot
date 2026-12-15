@@ -5,11 +5,13 @@
 ## Terrain Edition (`vendor/ricochet-arena`, commit `a4f544d`)
 Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Elemental Ammo (3 stacks), Elemental Ults (5 stacks), dynamic expanding polygon zones, 200 HP, 65 HP Shield buffer, Ball Lightnings, Backstab (`1.95×` within `135px`), 4 new items (`medkit`/`haste`/`ricochet`/`vamp`), and 4 new official presets (`rush`, `sniper`, `phantom`, `guardian`).
 
-### Current Master (`bot.js` — `gen16_lava`)
-- **Size**: `41.1 KiB` / `128 KiB` limit
+### Current Master (`bot.js` — `gen17_status_ultrush`)
+- **Size**: `45.1 KiB` / `128 KiB` limit
 - **Determinism**: `4/4` bit-identical replays PASSED
-- **Speed**: `~2.4–3.2 ms` avg turn single-threaded (`max 15.1 ms` / `600 ms` limit)
-- **Migration**: Built on `gen15_beam2_nav08`'s 2-Ply Beam Search core with full Terrain Edition mechanics (`mastery: "lava"`, `ult` casting, dynamic polygon zone distance/speed/immunity, 200 HP / 65 HP Shield buffer, Ball Lightning avoidance, new items & elemental bullet speeds/bounces, and `haz.length === 0` 2-ply skip).
+- **Speed**: `~1.22 ms` avg turn single-threaded (`~2.19 ms` under 24-core load, `max 125 ms` / `600 ms` limit) — **`2.59×` bit-identical speedup** via lazy 3-state exact 16px zone grid (`0` diffs across 1,004 turns).
+- **Upgrade over `gen16_lava`**:
+  - Full Terrain Edition buff accounting (`ultFire=2`, `ultStorm=1.5`, `iceArmor=1`, `haste`/`vamp`/`ricochet`) + Enemy Panic execution + Ice Armor Shatter (`175px`) spacing + Cloak Backstab (`1.95×` within `135px`) + aggressive Lava Ult stack farming (`ownZoneFarmBonus 360`, stay-in-Lava `+210`, wider Ult cast).
+  - Direct fresh-seed SPRT vs `gen16_lava`: **ACCEPTED (`70W-38L-0D`, 64.8%, `23 WW` vs `7 LL`, `LLR +2.99`, `p=0.0006`, 99.94% conf)**; also beat `t1_status_and_buffs` alone **`251W-229L` (52.3%, +16 Elo, 88.2% conf)** over 480g.
 - **Pre-migration baseline (`gen15_beam2_nav08` on `a4f544d`)**: `22.9%` vs official presets (`rush` 5-25, `sniper` 9-21, `phantom` 6-24, `guardian` 7-22-1).
 - **Post-migration (`gen16_lava` on `a4f544d`, 240 games vs presets)**: **`87.1%` (`209W-31L-0D`)**!
 
@@ -31,6 +33,12 @@ Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Element
 | Date | Patch | Base | Games | W-L-D | Score | Ptnml `[LL,LD,DD/WL,WD,WW]` | LLR | Verdict | Notes |
 |---|---|---|---|---|---|---|---|---|---|
 | 2026-12-16 | `gen16_lava` | `gen15` | 1680 RR | 324-96-0 | **77.1%** | — | — | **PROMOTED** | First Terrain Edition master; #1 in 8-bot round-robin (`87.1%` vs Judy's 4 presets) |
+| 2026-12-16 | `t0_exact_zonegrid` | `gen16` | 1004 turns | 0 diffs | NFC | — | — | **PROMOTED** | Lazy 3-state 16px exact zone cache: `2.59×` speedup (`3.17ms → 1.22ms`), 100% bit-identical |
+| 2026-12-16 | `t1_save_stacks` | `gen16` | 248 | 123-125-0 | 49.6% | `[21,0,83,0,20]` | -3.01 | **REJECTED** | Holding fire at 2–4 stacks gave up free damage |
+| 2026-12-16 | `t1_ultfire_aggro` | `gen16` | 144 | 68-76-0 | 47.2% | `[13,0,50,0,9]` | -3.15 | **REJECTED** | Dropping `fireThresh` to 45/55 during `ultFire` spammed low-prob shots |
+| 2026-12-16 | `t1_adaptive_lava_storm` | `gen16` | 480 | 252-228-0 | 52.5% | `[41,0,146,0,53]` | -0.74 | Positive (+17 Elo, 89.3%) | Spawn-adaptive `lava` vs `storm` (never `ice`); saved for re-test on `gen17` |
+| 2026-12-16 | `t1_status_and_buffs` | `gen16` | 472 (2 runs) | **265-206-1** | **56.3%** | `[24,0,158,1,53]` | **+3.14/+2.96** | **ACCEPTED (99.9%+)** | Full Terrain Edition buff weights + Panic execution + Ice Shatter spacing + Cloak Backstab |
+| 2026-12-16 | **`t1_combo_status_rush`** | `gen16` | 108 (fresh) | **70-38-0** | **64.8%** | **`[7,0,24,0,23]`** | **+2.99** | **PROMOTED (`gen17`)** | `status_and_buffs` + `lava_ult_rush` synergy (`p=0.0006` vs `gen16`, `251-229` vs `status_and_buffs` alone) |
 
 ---
 
