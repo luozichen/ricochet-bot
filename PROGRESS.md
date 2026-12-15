@@ -139,3 +139,8 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p13_vhaz_moving_prism` | `gen12` | 184 | 57-59-68 | 49.5% | Ptnml `[6,21,42,15,8]` | -3.03 | **REJECTED** (-4 Elo) | Neutral |
 | 2026-12-15 | `spsa_36p_best80` | `gen13` | 200 | 56-64-80 | 48.0% | Ptnml `[6,21,54,13,6]` | -3.00 | **REJECTED** (-14 Elo) | 36-param SPSA (150 iters, 48g/iter) too noisy across 36 dims; untuned `gen13` won |
 | 2026-12-15 | `spsa_36p_final150` | `gen13` | 166 | 44-55-67 | 46.7% | Ptnml `[10,9,48,14,2]` | -3.15 | **REJECTED** (-23 Elo) | Same 36-param SPSA drift; `gen13_vhaz_half_lead` remains master |
+| 2026-12-15 | `p14_vhaz_cd25` | `gen13` | 156 | 49-52-55 | 49.0% | Ptnml `[7,12,40,15,4]` | -3.12 | **REJECTED** (-7 Elo) | On top of `gen13` half-lead `vHaz`, `cd <= 0.25` was slightly negative |
+| 2026-12-15 | `p14_vhaz_bank_bounce` | `gen13` | 80 | 27-32-21 | 46.9% | Ptnml `[2,1,37,0,0]` | -6.67 | **REJECTED** (-22 Elo) | Pre-dodging speculative behind-wall banks hurt positioning |
+| 2026-12-15 | `p14_vhaz_horizon_035` | `gen13` | 392 | 126-117-149 | 51.1% | Ptnml `[16,39,82,38,21]` | -3.00 | **REJECTED** (+8 Elo) | Slight positive, below +42 Elo bar |
+| 2026-12-15 | `p14_aim_mixup_058` | `gen13` | 166 | 51-55-60 | 48.8% | Ptnml `[9,13,41,13,7]` | -2.99 | **REJECTED** (-8 Elo) | `±0.042 rad` beats `±0.058 rad` |
+| 2026-12-15 | `p14_safe_staging` | `gen13` | 98 | 30-34-34 | 48.0% | Ptnml `[3,7,33,3,3]` | -3.10 | **REJECTED** (-14 Elo) | Neutral/slightly negative |
