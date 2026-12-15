@@ -137,3 +137,5 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | **`p13_vhaz_half_lead`** | `gen12` | 800 | **259-223-318** | **52.3%** | Ptnml `[27,58,204,74,37]` | — | **PROMOTED (+16 Elo, 96.7% conf, p=0.033)** | Half-lead predicted ray in moving `vHaz` (Run 1: 400g 53.3% + Run 2: 400g 51.2%) -> **`gen13_vhaz_half_lead`** |
 | 2026-12-15 | `p13_vhaz_r1r2r3` | `gen12` | 160 | 48-53-59 | 48.4% | Ptnml `[8,15,38,12,7]` | -3.11 | **REJECTED** (-11 Elo) | 3-segment `vHaz` slightly hurt |
 | 2026-12-15 | `p13_vhaz_moving_prism` | `gen12` | 184 | 57-59-68 | 49.5% | Ptnml `[6,21,42,15,8]` | -3.03 | **REJECTED** (-4 Elo) | Neutral |
+| 2026-12-15 | `spsa_36p_best80` | `gen13` | 200 | 56-64-80 | 48.0% | Ptnml `[6,21,54,13,6]` | -3.00 | **REJECTED** (-14 Elo) | 36-param SPSA (150 iters, 48g/iter) too noisy across 36 dims; untuned `gen13` won |
+| 2026-12-15 | `spsa_36p_final150` | `gen13` | 166 | 44-55-67 | 46.7% | Ptnml `[10,9,48,14,2]` | -3.15 | **REJECTED** (-23 Elo) | Same 36-param SPSA drift; `gen13_vhaz_half_lead` remains master |
