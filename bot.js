@@ -575,10 +575,12 @@ function decide(s, m) {
 
   let bestItem = null;
   let bestItemScore = 0;
+  let foeAboutToPick = false;
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     const myD = queryNav(m.meDistBuf, it.x, it.y, me.x, me.y);
     const foeD = queryNav(m.foeDistBuf, it.x, it.y, foe.x, foe.y);
+    if (foeVisible && it.type !== "cloak" && foeD < 140 && foeD + 70 < myD) foeAboutToPick = true;
 
     let val = it.type === "power" ? P.itemPower
       : it.type === "shield" ? P.itemShield
@@ -705,8 +707,8 @@ function decide(s, m) {
   cands.push([cos(toGoalAng), sin(toGoalAng)]);
 
   const weAdv = myBuffCount >= 2 || (myBuffCount > foeBuffCount && foe.shield <= 0.1) || me.shield > 1.0;
-  const foeAdv = foeBuffCount > myBuffCount || (foe.shield > 0.3 && me.shield <= 0);
-  const idealD = foeAdv ? P.idealDistDef : weAdv ? P.idealDistAdv : P.idealDist;
+  const foeAdv = !foeAboutToPick && (foeBuffCount > myBuffCount || (foe.shield > 0.3 && me.shield <= 0));
+  const idealD = foeAboutToPick ? min(150, P.idealDist) : foeAdv ? P.idealDistDef : weAdv ? P.idealDistAdv : P.idealDist;
 
   const strafeDir = ((floor(s.t / 2.1) + (m.side > 0 ? 0 : 1) + floor(m.stale / 20)) & 1) ? 1 : -1;
   const stx = (-(foe.y - me.y) / (dFoe || 1)) * strafeDir;
