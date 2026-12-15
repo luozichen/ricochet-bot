@@ -175,6 +175,15 @@ function decide(s, m) {
         if (gy + 1 < GH && ok[idx + GW] && clearTank((px[idx] + px[idx + GW]) * 0.5, (py[idx] + py[idx + GW]) * 0.5, -0.5)) {
           adj[idx] |= 4; adj[idx + GW] |= 8;
         }
+        // 8-connected diagonals (bits 16=SE, 32=NW, 64=SW, 128=NE) for Euclidean-accurate pathfinding!
+        if (gx + 1 < GW && gy + 1 < GH && ok[idx + GW + 1] && ok[idx + 1] && ok[idx + GW] &&
+            clearTank((px[idx] + px[idx + GW + 1]) * 0.5, (py[idx] + py[idx + GW + 1]) * 0.5, -0.4)) {
+          adj[idx] |= 16; adj[idx + GW + 1] |= 32;
+        }
+        if (gx > 0 && gy + 1 < GH && ok[idx + GW - 1] && ok[idx - 1] && ok[idx + GW] &&
+            clearTank((px[idx] + px[idx + GW - 1]) * 0.5, (py[idx] + py[idx + GW - 1]) * 0.5, -0.4)) {
+          adj[idx] |= 64; adj[idx + GW - 1] |= 128;
+        }
       }
     }
 
@@ -203,7 +212,7 @@ function decide(s, m) {
   const segs = m.segs;
   const nSegs = segs.length;
   const GW = m.GW, GH = m.GH, CS = m.CS;
-  const dIdx = [1, -1, GW, -GW];
+  const dIdx = [1, -1, GW, -GW, GW + 1, -GW - 1, GW - 1, -GW + 1];
 
   // === Fast Exact Physics Primitives ===
   function zoneAt(x, y) {
@@ -486,12 +495,13 @@ function decide(s, m) {
       const d = top >>> 10;
       if (d > outDist[u]) continue;
       const a = adj[u];
-      for (let k = 0; k < 4; k++) {
+      for (let k = 0; k < 8; k++) {
         if (a & (1 << k)) {
           const v = u + dIdx[k];
           const z = zType[v];
-          const cost = z === 1 ? (ignoreLava ? 1 : 26) : z === 2 ? 3 : z === 3 ? 4 : 1;
-          const nd = d + cost;
+          const base = k < 4 ? 10 : 14; // 1.0x cardinal, 1.4x diagonal (Euclidean!)
+          const mult = z === 1 ? (ignoreLava ? 1 : 26) : z === 2 ? 3 : z === 3 ? 4 : 1;
+          const nd = d + base * mult;
           if (nd < outDist[v]) {
             outDist[v] = nd;
             const val = (nd << 10) | v;
@@ -516,13 +526,13 @@ function decide(s, m) {
     const c = gy * GW + gx;
     let best = 1e9;
     if (m.ok[c] && distArr[c] < 1e7) {
-      best = distArr[c] * CS + hypot(x - m.px[c], y - m.py[c]);
+      best = distArr[c] * (CS * 0.1) + hypot(x - m.px[c], y - m.py[c]);
       const a = m.adj[c];
-      for (let k = 0; k < 4; k++) {
+      for (let k = 0; k < 8; k++) {
         if (a & (1 << k)) {
           const u = c + dIdx[k];
           if (distArr[u] < 1e7) {
-            const d = distArr[u] * CS + hypot(x - m.px[u], y - m.py[u]);
+            const d = distArr[u] * (CS * 0.1) + hypot(x - m.px[u], y - m.py[u]);
             if (d < best) best = d;
           }
         }
@@ -536,7 +546,7 @@ function decide(s, m) {
           if (nx < 0 || nx >= GW) continue;
           const u = ny * GW + nx;
           if (m.ok[u] && distArr[u] < 1e7) {
-            const d = distArr[u] * CS + hypot(x - m.px[u], y - m.py[u]);
+            const d = distArr[u] * (CS * 0.1) + hypot(x - m.px[u], y - m.py[u]);
             if (d < best) best = d;
           }
         }

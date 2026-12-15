@@ -73,3 +73,8 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `dodge_5step` | `gen6` | 126 | 32-34-60 | 49.2% | Ptnml `[4,15,28,11,5]` | -2.25 | **REJECTED** | Confirms 4-step moving rollout (`0..0.4s`) is the exact peak |
 | 2026-12-15 | `aim_cloak_punish` | `gen6` | 26 | 7-9-10 | 46.2% | Ptnml `[0,3,9,1,0]` | -2.31 | **REJECTED** | Blind-firing at fresh ghost wasted cooldown |
 | 2026-12-15 | `econ_item_chain` | `gen6` | 88 | 19-22-47 | 48.3% | Ptnml `[1,7,31,4,1]` | -3.19 | **REJECTED** (retest) | Initial 20-pair accept was low-variance early stop; failed 95% confirmation -> raised `minPairs` to 24 |
+| 2026-12-15 | `p1_dodge_3step` | `gen6` | 86 | 24-29-33 | 47.1% | Ptnml `[2,15,16,6,4]` | -2.21 | **REJECTED** | Confirms 4-step (`0..0.4s`) is exact peak (both 3-step & 5-step lose) |
+| 2026-12-15 | `p1_vhaz_moving` | `gen6` | 86 | 23-28-35 | 47.1% | Ptnml `[3,12,17,9,2]` | -2.42 | **REJECTED** | Moving `vHaz` over-penalized normal strafing |
+| 2026-12-15 | `p1_nav_at_p2` | `gen6` | 178 | 51-51-76 | 50.0% | Ptnml `[8,17,37,21,6]` | -2.36 | **REJECTED** (neutral) | `p2` nav blend was 50.0% exact neutral |
+| 2026-12-15 | `p3_storm_shortcut` | `gen6` | 118 | 29-27-62 | 50.8% | Ptnml `[2,7,38,11,1]` | -2.31 | **REJECTED** (+6 Elo) | Slightly positive but below +42 Elo bar |
+| 2026-12-15 | **`p3_dijkstra_8way`** | `gen6` | 206 | **71-48-87** | **55.6%** | Ptnml `[7,16,37,33,10]` | **+2.30** | **ACCEPTED (+39 Elo, 98.5% conf!)** | 8-connected Euclidean diagonals (10/14 cost) -> **`gen7_dijkstra_8way`** |
