@@ -89,3 +89,6 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `p4_clean_modes` | `gen8` | 192 | 60-56-76 | 51.0% | Ptnml `[3,17,58,9,9]` | -2.29 | **REJECTED** (+7 Elo) | Center-active 4-mode split was slightly positive, below +42 Elo bar |
 | 2026-12-15 | `p4_dijkstra_cs20` | `gen8` | 66 | 16-24-26 | 43.9% | Ptnml `[4,10,11,6,2]` | -2.21 | **REJECTED** (-42 Elo) | Finer 20px grid hugged walls too tightly & slowed turn time (+0.21ms) |
 | 2026-12-15 | `p4_adaptive_strafe` | `gen8` | 116 | 35-41-40 | 47.4% | Ptnml `[8,12,20,14,4]` | -2.34 | **REJECTED** (-18 Elo) | Flipping strafe on every enemy shot jittered back into incoming fire |
+| 2026-12-15 | `p5_prism_mixup` | `gen9` | 94 | 28-35-31 | 46.3% | Ptnml `[6,11,19,6,5]` | -2.23 | **REJECTED** (-26 Elo) | Shifting Prism 3-ray fan (`±0.055 rad`) pulled center ray off target |
+| 2026-12-15 | `p5_aim_mixup_lateral` | `gen9` | 66 | 14-20-32 | 45.5% | Ptnml `[3,10,10,10,0]` | -2.30 | **REJECTED** (-32 Elo) | Adding mixup at `100–130px` hurt close-mid accuracy; `gen9`'s `>130px` fixed `±0.042` is better |
+| 2026-12-15 | `p5_prism_long_trace` | `gen9` | 82 | 25-31-26 | 46.3% | Ptnml `[4,10,18,6,3]` | -2.31 | **REJECTED** (-25 Elo) | 2.4s Prism trace preferred speculative multi-bounce shots over cleaner direct shots |
