@@ -5,14 +5,14 @@
 ## Terrain Edition (`vendor/ricochet-arena`, commit `a4f544d`)
 Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Elemental Ammo (3 stacks), Elemental Ults (5 stacks), dynamic expanding polygon zones, 200 HP, 65 HP Shield buffer, Ball Lightnings, Backstab (`1.95×` within `135px`), 4 new items (`medkit`/`haste`/`ricochet`/`vamp`), and 4 new official presets (`rush`, `sniper`, `phantom`, `guardian`).
 
-### Current Master (`bot.js` — `gen22_clean_aim`)
+### Current Master (`bot.js` — `gen23_no_center_camp`)
 - **Size**: `47.5 KiB` / `128 KiB` limit
 - **Determinism**: `4/4` bit-identical replays PASSED
-- **Speed**: `~0.93–1.17 ms` avg turn single-threaded (`max 6.7 ms` / `600 ms` limit; `~2.48 ms` under 24-core load)
-- **Upgrade over `gen21_zone_escape`**: **Stockfish-style Simplification Gain** — removed Classic-era `±0.042 rad` shot-parity aim mixup (which helped at Classic `400 px/s` speed, but deliberately threw away direct hits at Terrain Edition's `600–870 px/s` elemental/`ultFire` speeds!).
-- **Official Fishtest `LLR_logistic` `[0, +24.4 Elo]` SPRT vs `gen21_zone_escape`**: **ACCEPTED over 1,142 games (571 pairs) — `606W-536L-0D` (53.1%, +21 Elo, `118 WW` vs `83 LL`, `LLR +3.001`, `p=0.0065`, 99.35% conf!)**.
+- **Speed**: `~1.0 ms` avg turn single-threaded (`~2.52 ms` under 24-core load)
+- **Upgrade over `gen22_clean_aim`**: **2nd Stockfish-style Simplification Gain** — removed Classic `controller`'s 5s-cycle `stagingCenter` camping (in Terrain Edition, center is often hostile expanding zones; direct combat/farming beats center camping!).
+- **Official Fishtest `LLR_logistic` `[0, +24.4 Elo]` SPRT vs `gen22_clean_aim`**: **ACCEPTED over 550 games (275 pairs) — `296W-254L-0D` (53.8%, +27 Elo, `48 WW` vs `27 LL`, `LLR +2.959`, `p=0.0071`, 99.3% conf!)**.
 - **Pre-migration baseline (`gen15_beam2_nav08` on `a4f544d`)**: `22.9%` vs official presets (`rush` 5-25, `sniper` 9-21, `phantom` 6-24, `guardian` 7-22-1).
-- **Progression Benchmark (`gen22_clean_aim`, 100 games/opponent, 24 workers)**:
+- **Previous (`gen22_clean_aim`) Progression Benchmark (100 games/opponent, 24 workers)**:
 
 | Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
 |---|---|---|---|---|---|
@@ -72,6 +72,7 @@ Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Element
 | 2026-12-16 | `t13_bl_hard_avoid` | `gen20` | 282 | 138-144-0 | 48.9% | `[14,0,116,0,11]` | -2.96 | **REJECTED** | `-450k` BL penalty over-panicked into bullets/walls |
 | 2026-12-16 | **`t13_zone_escape_gradient`** | `gen20` | 508 | **273-235-0** | **53.7%** | **`[19,0,197,0,38]`** | **+3.21** | **PROMOTED (`gen21`)** | 16-ray shortest-exit hostile zone escape gradient (fixes 0-gradient Ice trap! `38 WW` vs `19 LL`, `p=0.0054`, 99.5% conf!) |
 | 2026-12-16 | **`t16_no_aim_mixup`** | `gen21` | 1142 | **606-536-0** | **53.1%** | **`[83,0,370,0,118]`** | **+3.00** | **PROMOTED (`gen22`)** | Simplification gain: removing Classic `±0.042` aim mixup recovers `+21 Elo` direct hits at `600–870 px/s` speeds (`118 WW` vs `83 LL`, `p=0.0065`) |
+| 2026-12-16 | **`t17_no_staging_center`** | `gen22` | 550 | **296-254-0** | **53.8%** | **`[27,0,200,0,48]`** | **+2.96** | **PROMOTED (`gen23`)** | 2nd simplification gain: removing Classic 5s-cycle center camping (+27 Elo, `48 WW` vs `27 LL`, `p=0.0071`) |
 
 ---
 
