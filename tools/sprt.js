@@ -210,8 +210,8 @@ if (!isMainThread) {
       penta[pts]++;
 
       const st = pentanomialStats(penta, mu0, mu1);
-      // Require at least 8 pairs before early stopping so empirical variance is stable
-      const canStop = pairsDone >= 8;
+      // Require at least 24 pairs before early stopping so pentanomial variance is stable
+      const canStop = pairsDone >= 24;
 
       if (pairsDone % 8 === 0 || (canStop && (st.llr >= upper || st.llr <= lower)) || pairsDone >= maxPairs) {
         console.log(

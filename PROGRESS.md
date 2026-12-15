@@ -69,3 +69,7 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-15 | `dodge_hit_dmg_only` | `gen5` | 120 | 36-31-53 | 52.1% | Ptnml `[0,2,53,3,2]` | -2.34 | Small +14 Elo (p=0.079) | Rejected vs +42 Elo H1, but 92.1% conf small gain |
 | 2026-12-15 | `dodge_moving_p4` | `gen5` | 154 | 54-35-65 | **56.2%** | Ptnml `[2,17,26,24,8]` | **+2.29** | **ACCEPTED (+43 Elo, 98.5% conf)** | Moving p4 (0.3..0.4s) + tight r5 |
 | 2026-12-15 | **`dodge_no_r4`** | `gen5` | 66 | **30-15-21** | **61.4%** | Ptnml `[1,4,12,11,5]` | **+2.41** | **ACCEPTED (+80 Elo, 99.6% conf!)** | Pure 4-step moving rollout (`0..0.4s`), **zero** stationary phantom cone -> **`gen6_moving_rollout`** |
+| 2026-12-15 | `aim_prism_center` | `gen6` | 144 | 39-41-64 | 49.3% | Ptnml `[6,16,31,12,7]` | -2.23 | **REJECTED** | Center-ray Prism preference was neutral/slightly negative |
+| 2026-12-15 | `dodge_5step` | `gen6` | 126 | 32-34-60 | 49.2% | Ptnml `[4,15,28,11,5]` | -2.25 | **REJECTED** | Confirms 4-step moving rollout (`0..0.4s`) is the exact peak |
+| 2026-12-15 | `aim_cloak_punish` | `gen6` | 26 | 7-9-10 | 46.2% | Ptnml `[0,3,9,1,0]` | -2.31 | **REJECTED** | Blind-firing at fresh ghost wasted cooldown |
+| 2026-12-15 | `econ_item_chain` | `gen6` | 88 | 19-22-47 | 48.3% | Ptnml `[1,7,31,4,1]` | -3.19 | **REJECTED** (retest) | Initial 20-pair accept was low-variance early stop; failed 95% confirmation -> raised `minPairs` to 24 |
