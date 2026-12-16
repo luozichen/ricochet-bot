@@ -5,7 +5,56 @@
 ## Terrain Edition (`vendor/ricochet-arena`, commit `a4f544d`)
 Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Elemental Ammo (3 stacks), Elemental Ults (5 stacks), dynamic expanding polygon zones, 200 HP, 65 HP Shield buffer, Ball Lightnings, Backstab (`1.95×` within `135px`), 4 new items (`medkit`/`haste`/`ricochet`/`vamp`), and 4 new official presets (`rush`, `sniper`, `phantom`, `guardian`).
 
-### Current Master (`bot.js` — `gen23_no_center_camp`)
+### Current Master (`bot.js` — `gen25_tactical_stack`)
+- **Size**: `50.67 KiB` / `128 KiB` limit
+- **Determinism**: `4/4` bit-identical replays PASSED
+- **Speed**: `0.90–1.25 ms` avg single-threaded (`max 21.7 ms` / `600 ms` limit)
+- **Upgrade over `gen24_no_strafe_no_aura`**: Clean 4-way orthogonal tactical stack on top of mode-structured `gen24_modes`:
+  1. `28px` expanding-zone growth band (`zMaybe & ~zDefIn` boundary penalty)
+  2. Behind-cover **1-bounce ricochet bank-shot lookahead** (`hasBankShot` in `ply1`/`ply2`) + reload-window direct-LOS peek (`foe.cd > 0.22`)
+  3. **Ult-stack banking**: hold low-prob long shots (`dFoe > 280`) at `3–4` Ult stacks when `ultCd <= 0.6`
+  4. **Fire Ult window burst**: instant Lava Ult cast + `fireThresh 25` + stronger LOS press during `ultFire > 0.25`
+- **Two disjoint fixed-budget `multiblock.js` replications (3,600 games total, 6/6 blocks positive, no early stopping)**:
+  - Run 1 (`900 pairs = 1,800g`, seeds `6000000..6000899`): **`943W-853L-4D`** (`52.50%`, **`+17 Elo`**, `z=2.62`, `p=0.0089`, blocks `+14, +23, +14`)
+  - Run 2 (`900 pairs = 1,800g`, seeds `6100000..6100899`): **`935W-857L-8D`** (`52.17%`, **`+15 Elo`**, `z=2.33`, `p=0.0200`, blocks `+2, +21, +23`)
+  - **Pooled (`1,800 pairs = 3,600g`)**: **`1,878W-1,710L-12D` (`52.33%`, `+16 Elo`, `330 WW` vs `248 LL`, `z=3.50`, `p=0.00046`, 99.95% conf!)**
+- **Progression Benchmark (100 games/opponent, 24 workers)**:
+
+| Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
+|---|---|---|---|---|---|
+| `rush` (Judy preset) | 90W-10L-0D | **90.0%** | +153.3 | 13.1s | 5.21ms (129.7ms) |
+| `sniper` (Judy #1 preset) | 89W-11L-0D | **89.0%** | +144.3 | 22.4s | 5.00ms (136.0ms) |
+| `phantom` (Judy preset) | 94W-6L-0D | **94.0%** | +164.3 | 12.4s | 4.77ms (99.3ms) |
+| `guardian` (Judy preset) | 98W-2L-0D | **98.0%** | +173.6 | 13.3s | 5.91ms (190.0ms) |
+| `gen15_beam2_nav08` (pre-migration) | 97W-3L-0D | **97.0%** | +174.1 | 12.3s | 4.34ms (118.5ms) |
+| `gen16_lava` (Terrain v1) | 75W-25L-0D | **75.0%** | +83.4 | 16.6s | 3.76ms (117.3ms) |
+| **All 4 Judy presets combined (400g)** | **371W-29L-0D** | **92.8%** | — | — | — |
+| **`verify.js` (120g, single-thread)** | **110W-10L-0D** | **91.7%** | — | — | **0.90–1.25ms (21.7ms)** |
+
+### Previous Master (`bots/gen24_no_strafe_no_aura.js`)
+- **Size**: `47.44 KiB` / `128 KiB` limit
+- **Determinism**: `4/4` bit-identical replays PASSED
+- **Speed**: `1.36 ms` avg turn under 16-worker load (`max 104.3 ms` / `600 ms` limit); `0.87–1.07 ms` avg single-threaded in `verify.js`
+- **Upgrade over `gen23_no_center_camp`**: **3rd + 4th Stockfish-style Simplification Gains** — two Classic-era movement heuristics that no longer fit Terrain Edition were deleted: the perpendicular **strafe** term (`strafeWeight 2.9 → 0`, in the LOS *and* disengage branches) and the soft **bullet threat aura** (`dodgeSoft` repulsion around incoming bullets, which made the bot shy away from shots that miss anyway).
+- **Fixed-budget paired comparison vs `gen23` (pre-registered, 600 pairs = 1,200 games, seeds `1600000+`, no early stopping)**: **ACCEPTED — `687W-510L-3D` (57.4%, +52 Elo, `LLR +12.547` far past ±2.94, `p<0.0001`)**.
+- **Multi-block replication (900 pairs = 1,800 games, seeds `1500000+`, 3 disjoint map blocks)**: `987W-810L-3D` = **54.92% pair score, +34 Elo (95% CI +20..+48, z=4.85)** — all three blocks positive.
+- **Component attribution**: soft-aura removal alone **+22 Elo (95% CI +9..+36, z=3.27, p=0.0011)** over 1,800 games (seeds `1200000+`); strafe removal alone **+5..+16 Elo across four seed ranges** (pooled ≈ +8, sub-bar alone); the two together measure higher than either alone.
+- **Progression Benchmark (100 games/opponent, 16 workers)**:
+
+| Opponent | W-L-D | Score | Avg HP Diff | Avg Time | Bot ms (max) |
+|---|---|---|---|---|---|
+| `rush` (Judy preset) | 91W-9L-0D | **91.0%** | +155.4 | 13.1s | 3.24ms (131.2ms) |
+| `sniper` (Judy #1 preset) | 90W-10L-0D | **90.0%** | +145.5 | 21.6s | 2.70ms (142.2ms) |
+| `phantom` (Judy preset) | 98W-2L-0D | **98.0%** | +172.0 | 12.8s | 2.94ms (107.6ms) |
+| `guardian` (Judy preset) | 93W-7L-0D | **93.0%** | +162.6 | 14.2s | 3.13ms (174.8ms) |
+| `gen15_beam2_nav08` (pre-migration) | 97W-3L-0D | **97.0%** | +170.1 | 12.3s | 2.84ms (92.9ms) |
+| `gen16_lava` (Terrain v1) | 71W-29L-0D | **71.0%** | +72.6 | 17.9s | 2.28ms (112.3ms) |
+| **All 4 Judy presets combined (400g)** | **372W-28L-0D** | **93.0%** | — | — | — |
+| **`verify.js` (120g, single-thread)** | **113W-7L-0D** | **94.2%** | — | — | **0.87–1.07ms (8.5ms)** |
+
+**Measurement note (added with `gen24`)**: `sprt.js` stops at the first LLR crossing, so a verdict at these effect sizes can be decided by one block of maps — the documented `gen22 → gen23` promotion measures **+19 Elo on seeds `700000+` (z=3.55)** but *negative* on seeds `1000+`. Use `tools/multiblock.js` (fixed budget, disjoint map blocks, CI, no early stopping) for anything you intend to believe, and always quote the seed range.
+
+### Previous Master (`bots/gen23_no_center_camp.js`)
 - **Size**: `47.5 KiB` / `128 KiB` limit
 - **Determinism**: `4/4` bit-identical replays PASSED
 - **Speed**: `~0.81–1.19 ms` avg turn single-threaded (`max 6.9 ms` / `600 ms` limit; `~2.52 ms` under 24-core load)
@@ -73,6 +122,32 @@ Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Element
 | 2026-12-16 | **`t13_zone_escape_gradient`** | `gen20` | 508 | **273-235-0** | **53.7%** | **`[19,0,197,0,38]`** | **+3.21** | **PROMOTED (`gen21`)** | 16-ray shortest-exit hostile zone escape gradient (fixes 0-gradient Ice trap! `38 WW` vs `19 LL`, `p=0.0054`, 99.5% conf!) |
 | 2026-12-16 | **`t16_no_aim_mixup`** | `gen21` | 1142 | **606-536-0** | **53.1%** | **`[83,0,370,0,118]`** | **+3.00** | **PROMOTED (`gen22`)** | Simplification gain: removing Classic `±0.042` aim mixup recovers `+21 Elo` direct hits at `600–870 px/s` speeds (`118 WW` vs `83 LL`, `p=0.0065`) |
 | 2026-12-16 | **`t17_no_staging_center`** | `gen22` | 550 | **296-254-0** | **53.8%** | **`[27,0,200,0,48]`** | **+2.96** | **PROMOTED (`gen23`)** | 2nd simplification gain: removing Classic 5s-cycle center camping (+27 Elo, `48 WW` vs `27 LL`, `p=0.0071`) |
+| 2026-12-16 | **`gen24_no_strafe_no_aura`** (built as `t_c2_strafe_off_all` + aura removal) | `gen23` | 1200 (fixed 600 pairs) | **687-510-3** | **57.4%** | **`[71,0,368,3,158]`** | **+12.55** | **PROMOTED (`gen24`)** | 3rd+4th simplification gains: Classic perpendicular strafe + soft bullet threat aura removed (`p<0.0001`, seeds `1600000+`; replicated at **+34 Elo**, z=4.85, seeds `1500000+`) |
+| 2026-12-16 | `t_c2_no_dodge_soft` | `gen23` | 1800 | 956-841-3 | 53.19% | `[128,0,585,3,184]` | — | Component (positive) | Soft bullet aura removal alone: **+22 Elo (95% CI +9..+36, z=3.27)**, seeds `1200000+` |
+| 2026-12-16 | `t_c2_strafe_off` / `t_c2_strafe_off_all` | `gen23` | 2400-3600 | — | +7..+16 Elo | — | — | Component (positive, sub-bar alone) | Classic perpendicular strafe removal: four independent seed ranges, pooled ≈ **+8 Elo** |
+| 2026-12-16 | 22 further sprint candidates (`bots/t_c2_*.js`) | `gen23` | 160-1200 each | — | 41.6-52.3% | — | — | **REJECTED / INCONCLUSIVE** | Movement-policy nudges (close-in, own-terrain shelter, HP-race press, disengage-when-behind, LOS press, close-quarter distances, BL target discrimination, zone-cost scaling, wall-margin removal, close-range removal, cover bonuses, kill mode, corner shot) — all ≤0 within noise. Full list in `AGENTS.md` §5. |
+| 2026-12-16 | *Measurement audit* | — | — | — | — | — | — | **INFRA** | Added `tools/autopsy.js` (HP-loss attribution + time series) and `tools/multiblock.js` (fixed-budget multi-block paired test). `sprt.js` early stopping shown to flip the sign of the `gen22 → gen23` promotion across seed ranges. |
+
+---
+
+### CHALLENGER-II sprint on the `gen24` base (2026-12-16)
+
+Tools added: `tools/autopsy.js` (HP-loss attribution by cause + 0.5s time series), `tools/multiblock.js` (fixed-budget, disjoint map blocks, paired, **no early stopping**), `tools/deaths.js` (death context: walls, ice/pools, wall pinning, last damage), `tools/ffa.js` + `tools/ffa_deaths.js` (4-seat FFA with seat rotation, map-paired stats and a fixed 25% null).
+
+**Measurement audit — the most important result of the sprint.** `sprt.js` stops at the first LLR crossing, so at these effect sizes one block of maps can decide a verdict: the documented `gen22 → gen23` promotion measures **+19 Elo (`z=3.55`, 1200 pairs, seeds `700000+`)** but *negative* on seeds `1000+`, and `t_c2_strafe_off` read +55 Elo on seeds 1000–1122 (early stop) against +8 over 1200 games on seeds `400000+`. Every number below is fixed-budget with its seed range quoted; a candidate is believed only when a second disjoint range agrees (AGENTS.md §4 Step 2b).
+
+| Patch | Base | Games (seed ranges) | Result | Verdict | Notes |
+|---|---|---|---|---|---|
+| `gen24_no_strafe_no_aura` | `gen23` | 1200 fixed (1.6M) + 1800 (1.5M) | 57.4%, +52 Elo, LLR +12.547 | **PROMOTED** | Strict SPRT ACCEPTED; replicated +34 Elo, z=4.85 |
+| `t_c2_growth_band` (score the 28px zone-expansion band) | `gen24` | 1800 × 4 ranges (2.7M/2.8M/2.9M/3.2M) | **+14/+17/+6/+8 Elo**, pooled ≈ +11, z≈3.9 | **HELD (sub-bar)** | Best-evidenced candidate of the sprint; pre-registered fixed SPRT (600 pairs, 3.1M) **INCONCLUSIVE, +16 Elo, LLR +1.511, p=0.018**; gatekeeper PASS; presets 93.0% → **93.5%**; FFA 26.8% (z=1.65) |
+| `t_c2_band_bank` (band + bank the ult charge) | `gen24` | 1800 × 4 ranges (3.4M/3.5M/3.7M/3.8M) | +25/+23/+9/+20, pooled ≈ +19 | HELD (sub-bar) | strict SPRT (3.7M) INCONCLUSIVE, +9 |
+| `t_c2_band_ult` (band + ult uptime + always-fire in the window) | `gen24` | 1800 × 2 (3.4M/3.5M) + 1200 SPRT (3.9M) | +8/+15/+12 | HELD (sub-bar) | strict SPRT INCONCLUSIVE |
+| `t_c2_stack` (band + bank_ult + momentum removal + lead fix) | `gen24` | 1800 × 2 (4.1M/4.2M) + 1200 SPRT (4.3M) | +12/+20/+11 | **REJECTED** | **the self-play gain did not generalise**: the 400-game preset benchmark fell 93.0% → **90.8%** (`phantom` 98 → 86). The gatekeeper caught what the head-to-head test rewarded |
+| `t_c2_ice` / `t_c2_storm` (forced mastery) | `gen24` | 1800 each (2.0M) | 34.1% / 37.1% (**−114 / −92 Elo**) | REJECTED | Lava mastery is worth ~+100 Elo in 1v1: burn stacking plus the 4×-rate fire ult dominate |
+| `t_c2_ult_combo` / `t_c2_ult_uptime` / `t_c2_bank_ult` | `gen24` | 1800 each (2.5M/2.5M/2.8M/2.9M) | +11 / +9 / +6 / +7 | HELD (sub-bar) | Ult **uptime** beats ult quality (holding it for a closer cast = −16 Elo); the fire window is only used for 41–54% of the shots the engine allows in it |
+| `t_c2_ultfire_cover`, `t_c2_no_pin`, `t_c2_lock_escape`, `t_c2_storm_pen`, `t_c2_strafe_dynamic`, `t_c2_no_stale_spray`, `t_c2_backstab`, `t_c2_ammo_hold`, `t_c2_ult_items`, `t_c2_killmode_off`, `t_c2_corner_shot`, `t_c2_no_stuck`, `t_c2_no_cover_bonus`, `t_c2_ffa_survive`, `t_c2_ffa_opportunist`, `t_c2_ffa_crossfire`, `t_c2_mastery_by_format` | `gen23`/`gen24` | 1200–1800 each | −16 … +6 | REJECTED / no effect | Full list with numbers in AGENTS.md §5 |
+
+**FFA (4-player) findings.** `tools/ffa.js` calibration is exact: a mirror (`gen24` vs 3×`gen24`) returns **25.0% / paired z ≈ 0 / mean placement 2.500**, so the paired test is usable as an acceptance gate (AGENTS.md §4 Step 2c). Against the preset trio: `gen23` 77.3%, `gen24` 78.4%, forced storm **81.0%** — but storm against 3×`gen24` is **25.6% (z=0.92, 1000 games)**, a wash, so the trio gain was preset-specific immunity rather than strength. FFA death autopsy (1000 games, 751 deaths): **43.5%** of our deaths come from the foe we were engaging, **32.6% from a third party**, ball-lightning/chain appears in the final tick of **35.7%**, and mean stacks at death are 3.7. Crossfire avoidance (penalising positions two or more foes can see) measured 25.1% / 25.9% — no gain.
 
 ---
 

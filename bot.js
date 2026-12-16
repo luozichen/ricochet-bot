@@ -22,7 +22,7 @@ function decide(s, m) {
     "idealDistDef": 265,
     "minSafeDist": 72,
     "closeRangePen": 5.5,
-    "strafeWeight": 2.9,
+    "strafeWeight": 0.0,
     "navWeight": 1.9,
     "losReadyBonus": 52,
     "coverOnCdBonus": 60,
@@ -507,6 +507,48 @@ function decide(s, m) {
     return out;
   }
 
+
+  function hasBankShot(px, py, fx, fy) {
+    const bOff = 4.5, wOff = 8.5, maxD = 450;
+    const chkV = (lx, y0, y1) => {
+      const rx = 2 * lx - fx;
+      const dx = rx - px, dy = fy - py;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > maxD * maxD || d2 < 400 || abs(dx) < 1e-4) return false;
+      const t = (lx - px) / dx;
+      if (t <= 0.02 || t >= 0.98) return false;
+      const by = py + dy * t;
+      if (by < y0 || by > y1) return false;
+      return hasLOS(px, py, lx, by) && hasLOS(lx, by, fx, fy);
+    };
+    const chkH = (ly, x0, x1) => {
+      const ry = 2 * ly - fy;
+      const dx = fx - px, dy = ry - py;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > maxD * maxD || d2 < 400 || abs(dy) < 1e-4) return false;
+      const t = (ly - py) / dy;
+      if (t <= 0.02 || t >= 0.98) return false;
+      const bx = px + dx * t;
+      if (bx < x0 || bx > x1) return false;
+      return hasLOS(px, py, bx, ly) && hasLOS(bx, ly, fx, fy);
+    };
+    if (chkV(bOff, 10, H - 10)) return true;
+    if (chkV(W - bOff, 10, H - 10)) return true;
+    if (chkH(bOff, 10, W - 10)) return true;
+    if (chkH(H - bOff, 10, W - 10)) return true;
+    for (let i = 0; i < nSegs; i++) {
+      const l = segs[i];
+      if (l.vert) {
+        if (px < l.ax - wOff && fx < l.ax - wOff && chkV(l.ax - wOff, l.minY + 4, l.maxY - 4)) return true;
+        if (px > l.ax + wOff && fx > l.ax + wOff && chkV(l.ax + wOff, l.minY + 4, l.maxY - 4)) return true;
+      } else if (l.horiz) {
+        if (py < l.ay - wOff && fy < l.ay - wOff && chkH(l.ay - wOff, l.minX + 4, l.maxX - 4)) return true;
+        if (py > l.ay + wOff && fy > l.ay + wOff && chkH(l.ay + wOff, l.minX + 4, l.maxX - 4)) return true;
+      }
+    }
+    return false;
+  }
+
   function hasLOS(x1, y1, x2, y2) {
     const dx = x2 - x1, dy = y2 - y1;
     const d = hypot(dx, dy);
@@ -716,109 +758,107 @@ function decide(s, m) {
     runDijkstra(foeCell, m.foeDistBuf, foe.mastery || null);
   }
 
-  // === Item Race + Own-Mastery Terrain Charging ===
+  // === MODE 1: Macro Target Selection (Item Race vs Own-Zone Farm vs Combat) ===
   const dFoe = hypot(me.x - foe.x, me.y - foe.y);
   const losNow = foeVisible && hasLOS(me.x, me.y, foe.x, foe.y);
   const killMode = foeVisible && (me.ultFire > 1.0 || (me.power > 0.6 && me.prism > 0.6));
+  const ownBit = myMastery === "lava" ? 1 : myMastery === "ice" ? 2 : 4;
 
-  let bestTarget = null;
-  let bestTargetScore = 0;
-  let foeAboutToPick = false;
+  function selectMacroMode() {
+    let bestTarget = null;
+    let bestTargetScore = 0;
+    let foeAboutToPick = false;
 
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
-    const myD = queryNav(m.meDistBuf, it.x, it.y, me.x, me.y);
-    const foeD = queryNav(m.foeDistBuf, it.x, it.y, foe.x, foe.y);
-    if (foeVisible && it.type !== "cloak" && foeD < 140 && foeD + 70 < myD) foeAboutToPick = true;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const myD = queryNav(m.meDistBuf, it.x, it.y, me.x, me.y);
+      const foeD = queryNav(m.foeDistBuf, it.x, it.y, foe.x, foe.y);
+      if (foeVisible && it.type !== "cloak" && foeD < 140 && foeD + 70 < myD) foeAboutToPick = true;
 
-    let val;
-    if (it.type === "medkit") {
-      const missing = max(0, 200 - me.hp);
-      if (missing < 15 && foeD > myD + 120) continue;
-      val = missing >= 35 ? P.itemMedkitBase + min(130, missing * 1.1) : 90 + missing * 2.5;
-    } else if (it.type === "power") val = P.itemPower;
-    else if (it.type === "shield") val = P.itemShield;
-    else if (it.type === "prism") val = P.itemPrism;
-    else if (it.type === "haste") val = P.itemHaste;
-    else if (it.type === "ricochet") val = P.itemRicochet;
-    else if (it.type === "vamp") val = P.itemVamp;
-    else val = P.itemCloak;
+      let val;
+      if (it.type === "medkit") {
+        const missing = max(0, 200 - me.hp);
+        if (missing < 15 && foeD > myD + 120) continue;
+        val = missing >= 35 ? P.itemMedkitBase + min(130, missing * 1.1) : 90 + missing * 2.5;
+      } else if (it.type === "power") val = P.itemPower;
+      else if (it.type === "shield") val = P.itemShield;
+      else if (it.type === "prism") val = P.itemPrism;
+      else if (it.type === "haste") val = P.itemHaste;
+      else if (it.type === "ricochet") val = P.itemRicochet;
+      else if (it.type === "vamp") val = P.itemVamp;
+      else val = P.itemCloak;
 
-    if (it.type === "prism" && (me.power > 1.0 || me.ultFire > 1.0)) val *= 1.35;
-    if (it.type === "power" && (me.prism > 1.0 || me.ultFire > 1.0)) val *= 1.35;
-    if (it.type === "shield" && (foe.ultFire > 0.5 || foe.power > 0.4 || foe.prism > 0.4 || me.hp <= 80)) val *= 1.35;
+      if (it.type === "prism" && (me.power > 1.0 || me.ultFire > 1.0)) val *= 1.35;
+      if (it.type === "power" && (me.prism > 1.0 || me.ultFire > 1.0)) val *= 1.35;
+      if (it.type === "shield" && (foe.ultFire > 0.5 || foe.power > 0.4 || foe.prism > 0.4 || me.hp <= 80)) val *= 1.35;
 
-    const curBuff = me[it.type] || 0;
-    const foeWants = foeD < myD + 170;
-    if (it.type !== "medkit" && curBuff > 4.0 && !foeWants) val *= 0.35;
+      const curBuff = me[it.type] || 0;
+      const foeWants = foeD < myD + 170;
+      if (it.type !== "medkit" && curBuff > 4.0 && !foeWants) val *= 0.35;
 
-    if (it.type !== "medkit") {
-      const expDist = hypot(it.x - foe.x, it.y - foe.y);
-      const durRatio = clamp((expDist - 32) / 788, 0, 1);
-      val *= 1 + P.itemDistScale * durRatio;
+      if (it.type !== "medkit") {
+        const expDist = hypot(it.x - foe.x, it.y - foe.y);
+        const durRatio = clamp((expDist - 32) / 788, 0, 1);
+        val *= 1 + P.itemDistScale * durRatio;
+      }
+
+      if (foeD < 360 && myD <= foeD + 38) val += P.itemDenyBonus;
+      if (foeVisible && foeD + 95 < myD && myD > 110) continue;
+      if (killMode && it.type !== "medkit" && it.type !== "shield" && myD > 140) val *= P.killModeItemScale;
+
+      const score = val - myD * P.itemDistDecay;
+      if (score > bestTargetScore) {
+        bestTargetScore = score;
+        bestTarget = { x: it.x, y: it.y, isItem: true };
+      }
     }
 
-    if (foeD < 360 && myD <= foeD + 38) val += P.itemDenyBonus;
-    if (foeVisible && foeD + 95 < myD && myD > 110) continue;
-    if (killMode && it.type !== "medkit" && it.type !== "shield" && myD > 140) val *= P.killModeItemScale;
-
-    const score = val - myD * P.itemDistDecay;
-    if (score > bestTargetScore) {
-      bestTargetScore = score;
-      bestTarget = { x: it.x, y: it.y, isItem: true };
-    }
-  }
-
-  // Farm our own Mastery terrain when we need stacks for Ult / Elemental Ammo!
-  const needRefill = myMastery === "storm" && ((me.ammo && me.ammo.lightning) || 0) < 1.5 && ((me.ammoCd && me.ammoCd.lightning) || 0) < 2.0 && ((me.debuffs && me.debuffs.shock && me.debuffs.shock.stacks) || 0) < 3;
-  const needStacks = needRefill || ((me.ultStacks || 0) < 5 && (me.ultCd || 0) <= 4.0 && !(me.ultFire > 0) && !(me.iceArmorHp > 0) && !(me.ultStorm > 0));
-  if (needStacks) {
-    const myBit = myMastery === "lava" ? 1 : myMastery === "ice" ? 2 : 4;
-    const alreadyInOwn = (zoneMaskAt(me.x, me.y) & myBit) !== 0;
-    if (!alreadyInOwn) {
-      for (let i = 0; i < zones.length; i++) {
-        const z = zones[i];
-        if (z.type !== myMastery) continue;
-        const zx = clamp(z.x + z.w * 0.5, 28, W - 28);
-        const zy = clamp(z.y + z.h * 0.5, 28, H - 28);
-        const myD = queryNav(m.meDistBuf, zx, zy, me.x, me.y);
-        const urgency = (5 - (me.ultStacks || 0)) * 28 + ((me.ultCd || 0) <= 0.5 ? 95 : 0);
-        const score = P.ownZoneFarmBonus + urgency - myD * P.itemDistDecay;
-        if (score > bestTargetScore) {
-          bestTargetScore = score;
-          bestTarget = { x: zx, y: zy, isItem: false };
+    const needRefill = myMastery === "storm" && ((me.ammo && me.ammo.lightning) || 0) < 1.5 && ((me.ammoCd && me.ammoCd.lightning) || 0) < 2.0 && ((me.debuffs && me.debuffs.shock && me.debuffs.shock.stacks) || 0) < 3;
+    const needStacks = needRefill || ((me.ultStacks || 0) < 5 && (me.ultCd || 0) <= 4.0 && !(me.ultFire > 0) && !(me.iceArmorHp > 0) && !(me.ultStorm > 0));
+    if (needStacks) {
+      const alreadyInOwn = (zoneMaskAt(me.x, me.y) & ownBit) !== 0;
+      if (!alreadyInOwn) {
+        for (let i = 0; i < zones.length; i++) {
+          const z = zones[i];
+          if (z.type !== myMastery) continue;
+          const zx = clamp(z.x + z.w * 0.5, 28, W - 28);
+          const zy = clamp(z.y + z.h * 0.5, 28, H - 28);
+          const myD = queryNav(m.meDistBuf, zx, zy, me.x, me.y);
+          const urgency = (5 - (me.ultStacks || 0)) * 28 + ((me.ultCd || 0) <= 0.5 ? 95 : 0);
+          const score = P.ownZoneFarmBonus + urgency - myD * P.itemDistDecay;
+          if (score > bestTargetScore) {
+            bestTargetScore = score;
+            bestTarget = { x: zx, y: zy, isItem: false };
+          }
         }
       }
     }
+
+    let navTargetX = foe.x, navTargetY = foe.y;
+    let chasingItem = false;
+    if (bestTarget && bestTargetScore > 12) {
+      chasingItem = true;
+      navTargetX = bestTarget.x;
+      navTargetY = bestTarget.y;
+      const itCell = nearestCell(navTargetX, navTargetY);
+      if (itCell !== m.lastItCell) {
+        m.lastItCell = itCell;
+        runDijkstra(itCell, m.distBuf, myMastery);
+      }
+    }
+    const targetDistArr = chasingItem ? m.distBuf : m.foeDistBuf;
+    return { chasingItem, navTargetX, navTargetY, targetDistArr, foeAboutToPick, needStacks };
   }
 
-  let navTargetX = foe.x, navTargetY = foe.y;
-  let chasingItem = false;
-  const timeToSpawn = 5 - (s.t % 5);
+  const macro = selectMacroMode();
+  const chasingItem = macro.chasingItem;
+  const navTargetX = macro.navTargetX;
+  const navTargetY = macro.navTargetY;
+  const targetDistArr = macro.targetDistArr;
+  const foeAboutToPick = macro.foeAboutToPick;
+  const needStacks = macro.needStacks;
   const myBuffCount = (me.shield > 0.5 ? 1 : 0) + (me.power > 0.5 ? 1 : 0) + (me.prism > 0.5 ? 1 : 0) + (me.ultFire > 0.5 ? 2 : 0) + (me.ultStorm > 0.5 ? 1.5 : 0) + (me.iceArmorHp > 0 ? 1 : 0) + (me.haste > 0.5 ? 0.6 : 0) + (me.vamp > 0.5 ? 0.6 : 0) + (me.ricochet > 0.5 ? 0.5 : 0);
   const foeBuffCount = (foe.shield > 0.5 ? 1 : 0) + (foe.power > 0.5 ? 1 : 0) + (foe.prism > 0.5 ? 1 : 0) + (foe.ultFire > 0.5 ? 2 : 0) + (foe.ultStorm > 0.5 ? 1.5 : 0) + (foe.iceArmorHp > 0 ? 1 : 0) + (foe.haste > 0.5 ? 0.6 : 0) + (foe.vamp > 0.5 ? 0.6 : 0) + (foe.ricochet > 0.5 ? 0.5 : 0);
-  const stagingCenter = false;
-
-  if (bestTarget && bestTargetScore > 12) {
-    chasingItem = true;
-    navTargetX = bestTarget.x;
-    navTargetY = bestTarget.y;
-    const itCell = nearestCell(navTargetX, navTargetY);
-    if (itCell !== m.lastItCell) {
-      m.lastItCell = itCell;
-      runDijkstra(itCell, m.distBuf, myMastery);
-    }
-  } else if (stagingCenter) {
-    chasingItem = true;
-    navTargetX = foe.x < W * 0.5 ? 560 : 400;
-    navTargetY = foe.y < H * 0.5 ? 310 : 230;
-    const cCell = nearestCell(navTargetX, navTargetY);
-    if (cCell !== m.lastItCell) {
-      m.lastItCell = cCell;
-      runDijkstra(cCell, m.distBuf, myMastery);
-    }
-  }
-  const targetDistArr = chasingItem ? m.distBuf : m.foeDistBuf;
 
   // === Trace Active Enemy Bullets (exact speed, radius, maxBounces) ===
   const haz = [];
@@ -896,63 +936,85 @@ function decide(s, m) {
   const toGoalAng = atan2(navTargetY - me.y, navTargetX - me.x);
   cands.push([cos(toGoalAng), sin(toGoalAng)]);
 
+  // === MODE 2: Combat & Puddle-Escape Modes ===
   const foePanicking = foeVisible && (foe.panic || 0) > 0.3;
   const foeNearShatter = foeVisible && (foe.iceArmorHp || 0) > 0 && (foe.iceArmorHp || 0) <= 38;
   const weAdv = foePanicking || me.ultFire > 0.5 || myBuffCount >= 2 || myBuffCount > foeBuffCount + 0.4;
   const foeUltDanger = !foePanicking && ((foe.ultFire > 0.4 && !(me.ultFire > 0.4)) || (foe.ultStorm > 0.4 && myMastery !== "storm"));
   const foeAdv = !foePanicking && !foeAboutToPick && (foeUltDanger || foeBuffCount > myBuffCount + 0.4);
   const idealD = foeNearShatter ? max(195, P.idealDist) : foePanicking ? 110 : foeAboutToPick ? min(150, P.idealDist) : foeAdv ? P.idealDistDef : weAdv ? P.idealDistAdv : P.idealDist;
+  const activeMode = foeUltDanger ? "FOE_ULT_DANGER"
+    : (me.ultFire > 0.25 || me.ultStorm > 0.25) ? "MY_ULT_ACTIVE"
+    : chasingItem ? "ITEM_RACE"
+    : !foeVisible ? "FOE_HIDDEN"
+    : (myMastery === "storm" ? "DUEL_STORM" : "DUEL_LAVA");
 
   const strafeDir = ((floor(s.t / 2.1) + (m.side > 0 ? 0 : 1) + floor(m.stale / 20)) & 1) ? 1 : -1;
   const stx = (-(foe.y - me.y) / (dFoe || 1)) * strafeDir;
   const sty = ((foe.x - me.x) / (dFoe || 1)) * strafeDir;
   const cautious = me.hp <= 70 ? 1.45 : 1.0;
   const hasDanger = haz.length > 0 || vHaz.length > 0 || enemyBLs.length > 0;
-  const ownBit = myMastery === "lava" ? 1 : myMastery === "ice" ? 2 : 4;
 
-  // Escape-gradient raycast when currently trapped inside hostile terrain (fixes 0-gradient Ice trap!)
-  const curZm = zoneMaskAt(me.x, me.y);
-  const curHostile = curZm & ~ownBit;
-  const trappedInIce = (curHostile & 2) !== 0 && !(me.iceArmorHp > 0);
-  let escX = 0, escY = 0, hasEsc = false;
-  if (curHostile !== 0) {
-    let bestR = 1e9;
-    const rays = 16;
-    for (let k = 0; k < rays; k++) {
-      const a = (k * TAU) / rays;
-      const ux = cos(a), uy = sin(a);
-      for (let r = 18; r <= 144; r += 18) {
-        const tx = me.x + ux * r, ty = me.y + uy * r;
-        if (tx < 18 || tx > W - 18 || ty < 18 || ty > H - 18 || hasContact(tx, ty, 16)) break;
-        const zm = zoneMaskAt(tx, ty);
-        const stillBad = trappedInIce ? ((zm & 2) !== 0) : ((zm & curHostile) !== 0);
-        if (!stillBad) {
-          if (r < bestR) { bestR = r; escX = ux; escY = uy; hasEsc = true; }
-          break;
+  function computePuddleEscape() {
+    const curZm = zoneMaskAt(me.x, me.y);
+    const curHostile = curZm & ~ownBit;
+    const trappedInIce = (curHostile & 2) !== 0 && !(me.iceArmorHp > 0);
+    let escX = 0, escY = 0, hasEsc = false;
+    if (curHostile !== 0) {
+      let bestR = 1e9;
+      const rays = 16;
+      for (let k = 0; k < rays; k++) {
+        const a = (k * TAU) / rays;
+        const ux = cos(a), uy = sin(a);
+        for (let r = 18; r <= 144; r += 18) {
+          const tx = me.x + ux * r, ty = me.y + uy * r;
+          if (tx < 18 || tx > W - 18 || ty < 18 || ty > H - 18 || hasContact(tx, ty, 16)) break;
+          const zm = zoneMaskAt(tx, ty);
+          const stillBad = trappedInIce ? ((zm & 2) !== 0) : ((zm & curHostile) !== 0);
+          if (!stillBad) {
+            if (r < bestR) { bestR = r; escX = ux; escY = uy; hasEsc = true; }
+            break;
+          }
+        }
+      }
+      if (!hasEsc) {
+        for (let i = 0; i < zones.length; i++) {
+          const z = zones[i];
+          const bit = z.type === "lava" ? 1 : z.type === "ice" ? 2 : 4;
+          if ((curHostile & bit) && touchesZone(me.x, me.y, z)) {
+            const cx = z.cx !== undefined ? z.cx : z.x + z.w * 0.5;
+            const cy = z.cy !== undefined ? z.cy : z.y + z.h * 0.5;
+            const d = hypot(me.x - cx, me.y - cy) || 1;
+            escX = (me.x - cx) / d;
+            escY = (me.y - cy) / d;
+            hasEsc = true;
+            break;
+          }
         }
       }
     }
-    // Fallback: move away from hostile zone center if >144px deep
-    if (!hasEsc) {
-      for (let i = 0; i < zones.length; i++) {
-        const z = zones[i];
-        const bit = z.type === "lava" ? 1 : z.type === "ice" ? 2 : 4;
-        if ((curHostile & bit) && touchesZone(me.x, me.y, z)) {
-          const cx = z.cx !== undefined ? z.cx : z.x + z.w * 0.5;
-          const cy = z.cy !== undefined ? z.cy : z.y + z.h * 0.5;
-          const d = hypot(me.x - cx, me.y - cy) || 1;
-          escX = (me.x - cx) / d;
-          escY = (me.y - cy) / d;
-          hasEsc = true;
-          break;
-        }
-      }
-    }
+    return { trappedInIce, escX, escY, hasEsc };
   }
+  const puddle = computePuddleEscape();
+  const trappedInIce = puddle.trappedInIce;
+  const escX = puddle.escX, escY = puddle.escY, hasEsc = puddle.hasEsc;
 
   const zonePen = (x, y, cd, danger) => {
     const zm = zoneMaskAt(x, y);
-    if (!zm) return 0;
+    if (!zm) {
+      let gx = x >> 4, gy = y >> 4;
+      if (gx < 0) gx = 0; else if (gx >= ZG_W) gx = ZG_W - 1;
+      if (gy < 0) gy = 0; else if (gy >= ZG_H) gy = ZG_H - 1;
+      const idx = gy * ZG_W + gx;
+      if (zTick[idx] !== curZTick) fillZCell(idx, gx, gy);
+      const amb = zMaybe[idx] & ~zDefIn[idx];
+      if (!amb) return 0;
+      let p0 = 0;
+      if ((amb & 1) && myMastery !== "lava") p0 -= P.lavaPen * 0.25;
+      if ((amb & 2) && myMastery !== "ice") p0 -= (me.iceArmorHp > 0 ? 35 : (danger ? P.icePenDanger : P.icePenSafe) * 0.3);
+      if ((amb & 4) && myMastery !== "storm") p0 -= P.stormPenCd * 0.25;
+      return p0;
+    }
     let p = 0;
     if ((zm & 1) && myMastery !== "lava") p -= P.lavaPen;
     if ((zm & 2) && myMastery !== "ice") p -= (me.iceArmorHp > 0 ? 140 : (danger ? P.icePenDanger : P.icePenSafe));
@@ -984,7 +1046,7 @@ function decide(s, m) {
     [-1, 0], [-0.7071, -0.7071], [0, -1], [0.7071, -0.7071], [0, 0]
   ];
 
-  const evalPly2 = (p1, dx2, dy2, los1, hasIt1) => {
+  const evalPly2 = (p1, dx2, dy2, los1, hasIt1, bank1) => {
     const p2 = simTank(p1[0], p1[1], dx2, dy2, 10, foeVisible ? foeNextX : undefined, foeVisible ? foeNextY : undefined);
     const v2x = (p2[0] - p1[0]) * 10, v2y = (p2[1] - p1[1]) * 10;
     let sc2 = 0;
@@ -1023,8 +1085,12 @@ function decide(s, m) {
         if (hypot(p2[0] - items[i].x, p2[1] - items[i].y) <= 29) sc2 += P.itemPickupBonus * 0.45;
       }
     }
-    if (!chasingItem && foeVisible && !foeAdv && !los1 && me.cd <= 0.25 && hasLOS(p2[0], p2[1], foe.x, foe.y)) {
-      sc2 += P.losReadyBonus;
+    if (!chasingItem && foeVisible && !los1 && me.cd <= 0.25) {
+      if (!foeAdv && hasLOS(p2[0], p2[1], foe.x, foe.y)) {
+        sc2 += P.losReadyBonus + (foe.cd > 0.22 ? 65 : 0);
+      } else if (!bank1 && true && hasBankShot(p2[0], p2[1], foeNextX, foeNextY)) {
+        sc2 += 105;
+      }
     }
     if (chasingItem) {
       sc2 -= queryNav(targetDistArr, p2[0], p2[1], navTargetX, navTargetY) * P.itemChaseWeight * 0.8;
@@ -1054,7 +1120,7 @@ function decide(s, m) {
       const hitR = 17.2 + sg[7];
       const r1 = segDist(sg, me.x, me.y, v1x, v1y, 0, 0.1);
       if (r1[0] < hitR) sc1 -= (P.dodgeUrgent - r1[1] * 50000) * cautious;
-      else if (r1[0] < hitR + 11.8) sc1 -= (hitR + 11.8 - r1[0]) * (hitR + 11.8 - r1[0]) * P.dodgeSoft * cautious;
+      // gen24y removal: Classic soft "threat aura" around incoming bullets.
     }
 
     sc1 += zonePen(p1[0], p1[1], me.cd, hasDanger) + blPen(p1[0], p1[1], 0.1);
@@ -1071,7 +1137,7 @@ function decide(s, m) {
     }
 
     const d1f = hypot(p1[0] - foe.x, p1[1] - foe.y);
-    let los1 = false;
+    let los1 = false, bank1 = false;
     if (chasingItem) {
       sc1 -= queryNav(targetDistArr, p1[0], p1[1], navTargetX, navTargetY) * P.itemChaseWeight;
       if (d1f < P.minSafeDist) sc1 -= (P.minSafeDist - d1f) * 2.5;
@@ -1079,10 +1145,14 @@ function decide(s, m) {
       sc1 -= queryNav(targetDistArr, p1[0], p1[1], foe.x, foe.y) * 1.4;
     } else {
       los1 = hasLOS(p1[0], p1[1], foe.x, foe.y);
+      if (!los1 && me.cd <= 0.25 && true && hasBankShot(p1[0], p1[1], foe.x, foe.y)) {
+        bank1 = true;
+        sc1 += 160;
+      }
       if (foeAdv) {
         if (!los1) sc1 += foeUltDanger ? 165 : 75;
         sc1 += min(d1f, foeUltDanger ? 450 : 380) * (foeUltDanger ? 0.75 : 0.58);
-        sc1 += ((p1[0] - me.x) * stx + (p1[1] - me.y) * sty) * 2.2;
+        // gen24y removal: Classic strafe disengage vector.
       } else if (!los1) {
         sc1 -= queryNav(targetDistArr, p1[0], p1[1], foe.x, foe.y) * P.navWeight;
         if (me.cd > 0.28 && !foe.locked && foe.cd <= 0.2) sc1 += P.coverOnCdBonus;
@@ -1090,18 +1160,18 @@ function decide(s, m) {
         sc1 -= abs(d1f - idealD) * 0.85;
         sc1 += ((p1[0] - me.x) * stx + (p1[1] - me.y) * sty) * P.strafeWeight;
         if (d1f < P.minSafeDist) sc1 -= (P.minSafeDist - d1f) * P.closeRangePen;
-        if (me.cd <= 0.2) sc1 += 40;
+        if (me.cd <= 0.2) sc1 += (activeMode === "MY_ULT_ACTIVE" && me.ultFire > 0.25) ? 115 : (foe.cd > 0.22 ? 105 : 40);
       }
     }
 
     sc1 += P.momentumWeight * (dx * m.ldx + dy * m.ldy);
-    const scStraight = sc1 + evalPly2(p1, dx, dy, los1, hasIt1);
+    const scStraight = sc1 + evalPly2(p1, dx, dy, los1, hasIt1, bank1);
     if (scStraight > bestSc) {
       bestSc = scStraight;
       bestDx = dx;
       bestDy = dy;
     }
-    ply1List.push({ dx, dy, p1, sc1, los1, hasIt1 });
+    ply1List.push({ dx, dy, p1, sc1, los1, hasIt1, bank1 });
   }
 
   ply1List.sort((a, b) => b.sc1 - a.sc1);
@@ -1110,7 +1180,7 @@ function decide(s, m) {
     const node = ply1List[bi];
     if (node.sc1 < bestSc - 50000) break;
     for (let d2i = 0; d2i < dirsP2Base.length; d2i++) {
-      const tot = node.sc1 + evalPly2(node.p1, dirsP2Base[d2i][0], dirsP2Base[d2i][1], node.los1, node.hasIt1);
+      const tot = node.sc1 + evalPly2(node.p1, dirsP2Base[d2i][0], dirsP2Base[d2i][1], node.los1, node.hasIt1, node.bank1);
       if (tot > bestSc) {
         bestSc = tot;
         bestDx = node.dx;
@@ -1124,19 +1194,17 @@ function decide(s, m) {
   m.ldx = bestDx;
   m.ldy = bestDy;
 
-  // === Smart Elemental Ult Decision ===
-  let ult = false;
-  if (me.ultReady) {
-    if (myMastery === "lava") {
-      if ((foeVisible && dFoe < 620) || dFoe < 340) ult = true;
-    } else if (myMastery === "ice") {
-      if (me.hp < 175 || hasDanger || (foeVisible && dFoe < 280)) ult = true;
-    } else if (myMastery === "storm") {
-      if (foeVisible || dFoe < 450) ult = true;
-    }
+  // === MODE 3: Elemental Ult Activation ===
+  function selectUlt() {
+    if (!me.ultReady) return false;
+    if (myMastery === "lava") return true;
+    if (myMastery === "ice") return me.hp < 175 || hasDanger || (foeVisible && dFoe < 280);
+    if (myMastery === "storm") return foeVisible || dFoe < 450;
+    return false;
   }
+  const ult = selectUlt();
 
-  // === Aiming & Firing Module (exact bullet speed, maxBounces, shoot through Shield/IceArmor!) ===
+  // === MODE 4: Aiming & Firing ===
   let bestAng = foeVisible ? atan2(foe.y - me.y, foe.x - me.x) : (me.angle || 0);
   let fire = false;
 
@@ -1278,7 +1346,8 @@ function decide(s, m) {
       }
     }
 
-    let thresh = (me.power > 0 || isPrism || me.ultFire > 0) ? P.fireThreshBuff : P.fireThreshNorm;
+    let thresh = me.ultFire > 0 ? 25 : (me.power > 0 || isPrism) ? P.fireThreshBuff : P.fireThreshNorm;
+    if (me.ultFire <= 0 && (me.ultStacks || 0) >= 3 && (me.ultStacks || 0) < 5 && (me.ultCd || 0) <= 0.6 && dFoe > 280) thresh = 1e6;
     if (m.stale > 28) thresh = min(thresh, P.fireThreshStale);
     if (foePanicking) thresh = min(thresh, 70);
     if (me.cloak > 0.6) {
