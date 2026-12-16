@@ -5,7 +5,23 @@
 ## Terrain Edition (`vendor/ricochet-arena`, commit `a4f544d`)
 Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Elemental Ammo (3 stacks), Elemental Ults (5 stacks), dynamic expanding polygon zones, 200 HP, 65 HP Shield buffer, Ball Lightnings, Backstab (`1.95×` within `135px`), 4 new items (`medkit`/`haste`/`ricochet`/`vamp`), and 4 new official presets (`rush`, `sniper`, `phantom`, `guardian`).
 
-### Current Master (`bot.js` — `gen29_nnue3_i2_p1p2`)
+### Current Master (`bot.js` — `gen30_ember_mech`)
+- **Size**: `52.62 KiB` / `128 KiB` limit (pure classical base — **no NNUE attached yet!**)
+- **Speed**: `2.09 ms` avg / `34.72 ms` max (limit `600 ms`)
+- **Upgrade over `gen25`/`gen29`**: Ported all 5 exact Terrain Edition meta mechanics discovered from `judy/EMBER-II.js`:
+  1. Pure `lava` mastery always in 1v1
+  2. Nearest safe walkable Lava edge cell via Dijkstra (`m.meDistBuf`) instead of zone center
+  3. Opening fast-Ult rush (`t < 4.85s`, dipping into closer Storm/Ice edge + Storm 3rd-stack Lightning combo) + continuous `prep` Ult chaining (`ultFire < 2.45s`)
+  4. Range-gated Lava Ult (`D < 438` LOS / `265` behind wall, or expiring stacks) + hold-fire discipline while charging or holding Ult-ready
+  5. Exact `vamp` (`1.15×` bullet speed) + `ricochet` (`660px` reach) physics
+- **Massive `+150+ Elo` Turnaround vs `judy/EMBER-II.js` (600g, seeds `11100000..11100299`)**:
+  - `CHALLENGER-I` (`gen23`) vs `EMBER-II`: `159-441-0` (`26.5%`, **`-177 Elo`**)
+  - `CHALLENGER-II` (`gen27`) vs `EMBER-II`: `179-418-3` (`30.1%`, **`-147 Elo`**)
+  - `gen29_nnue3_i2_p1p2` vs `EMBER-II`: `386-804-10` (`32.6%`, **`-126 Elo`**, 1,200g)
+  - **`gen30_ember_mech` vs `EMBER-II`**: **`301W-296L-3D` (`50.42%`, `+3 Elo` — already ahead of `EMBER-II` with ZERO NNUE yet!)**
+  - **`gen30_ember_mech` vs `gen29_nnue3_i2_p1p2`**: **`314W-278L-8D` (`53.00%`, `+21 Elo`, 3/3 blocks positive!)**
+
+### Previous Master (`bots/gen29_nnue3_i2_p1p2.js`)
 - **Size**: `72.80 KiB` / `128 KiB` limit (`14.63 KiB` Base64 `Int8` dual-head weights)
 - **Speed**: `4.09 ms` avg / `73.91 ms` max (limit `600 ms`)
 - **Upgrade over `gen28_nnue3_dual`**: **NNUE-3.0 Iteration 2 (`413,479` high-level rows, `va_bce 0.6123 → 0.6089`, `va_hp 0.1968 → 0.1785`)** + **dual-head evaluation on BOTH `p1` (`0.35×`) and `p2` (`1.0×`)** so `Top-6` beam-search pruning uses the neural evaluator!
