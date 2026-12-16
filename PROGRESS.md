@@ -5,14 +5,19 @@
 ## Terrain Edition (`vendor/ricochet-arena`, commit `a4f544d`)
 Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Elemental Ammo (3 stacks), Elemental Ults (5 stacks), dynamic expanding polygon zones, 200 HP, 65 HP Shield buffer, Ball Lightnings, Backstab (`1.95×` within `135px`), 4 new items (`medkit`/`haste`/`ricochet`/`vamp`), and 4 new official presets (`rush`, `sniper`, `phantom`, `guardian`).
 
-### Current Master (`bot.js` — `gen27_nnue_v3_big`)
-- **Size**: `61.62 KiB` / `128 KiB` limit (includes `5.50 KiB` Base64 `Int8` neural weights)
-- **Speed**: `1.90 ms` avg (`29.45 ms` max / `600 ms` limit) via Stockfish-style precomputed turn-context accumulator
+### Current Master (`bot.js` — `gen27_nnue_v3_big` / **`CHALLENGER-II`**)
+- **Releases**:
+  - `releases/CHALLENGER-II-RAW.js` (`61.62 KiB / 128 KiB`, `4/4` determinism, `1.41–1.91 ms` avg / `21.2 ms` max)
+  - `releases/CHALLENGER-II.js` (**heavy anti-AI obfuscated**, `117.23 KiB / 128 KiB`, **`1,907 turns, 0 diffs`** bit-identical, `13.51 ms` avg / `100.15 ms` max)
 - **Upgrade over `gen26_nnue_v2`**: Scaled NNUE brain from `32 → 48 → 24 → 1` (`2,785` params) to **`32 → 64 → 32 → 1` (`4,225` params, `5.50 KiB` Base64 Int8)** trained on **`343,605` positions** (Iterations 1–3).
 - **Fixed-budget `multiblock.js` vs `gen26_nnue_v2` (`900 pairs = 1,800g`, seeds `7800000..7800899`, 3/3 blocks positive)**:
   - **`909W-809L-82D`** (`52.78%` pair score, **`+19 Elo`**, `95% CI +6..+33 Elo`, **`174 WW` vs `134 LL`**, **`z=2.78`, `p=0.0055`**; blocks `+15, +16, +27`)
-  - All 4 `v3` candidates beat `gen26_nnue_v2`: `v3_a1000 (+9)`, `v3_p1p2 (+12)`, `v3_a1400 (+14)`, **`v3_big_a1000 (+19)`**
-  - Cumulative climb over `CHALLENGER-I` (`gen23`): `gen23 → gen25 (+56)` → `gen26 (+42)` → `gen27 (+19)` ≈ **`+117 Elo` above `CHALLENGER-I`!**
+- **Official Head-to-Head Coronation vs `CHALLENGER-I` (`gen23_no_center_camp`, `600 pairs = 1,200g`, seeds `9000000..9000599`, 4/4 blocks `+90..+105 Elo`)**:
+  - **`762W-425L-13D`** (**`64.04%`**, **`+100 Elo`**, `95% CI +81..+120 Elo`, **`233 WW` vs `64 LL`**, **`z=10.61`, `p < 10^-25`**!)
+- **Progression Benchmark (100 games/opponent, 24 workers)**:
+  - **All 4 Judy presets combined (400g)**: **`376.0 / 400 = 94.0%` all-time record** (`phantom 98.0%`, `rush 95.0%`, `guardian 94.5%`, `sniper 88.5%`)
+  - **`gen15_beam2_nav08`**: **`98.0%`** (+174.9 HP diff) | **`gen16_lava`**: **`78.0%`** (+88.4 HP diff)
+  - **`verify.js` (120g, single-thread)**: **`116W-4L-0D` (`96.7%` all-time record!)** (`rush 30-0`, `phantom 30-0`, `sniper 28-2`, `guardian 28-2`)
 
 ### Previous Master (`bots/gen26_nnue_v2.js`)
 - **Size**: `59.75 KiB` / `128 KiB` limit (includes `3.63 KiB` Base64 `Int8` neural weights)
