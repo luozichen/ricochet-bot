@@ -5,7 +5,20 @@
 ## Terrain Edition (`vendor/ricochet-arena`, commit `a4f544d`)
 Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Elemental Ammo (3 stacks), Elemental Ults (5 stacks), dynamic expanding polygon zones, 200 HP, 65 HP Shield buffer, Ball Lightnings, Backstab (`1.95×` within `135px`), 4 new items (`medkit`/`haste`/`ricochet`/`vamp`), and 4 new official presets (`rush`, `sniper`, `phantom`, `guardian`).
 
-### Current Master (`bot.js` — `gen25_tactical_stack`)
+### Current Master (`bot.js` — `gen26_nnue_v2`)
+- **Size**: `59.75 KiB` / `128 KiB` limit (includes `3.63 KiB` Base64 `Int8` neural weights)
+- **Determinism**: `4/4` bit-identical replays PASSED
+- **Speed**: `1.31–1.55 ms` avg single-threaded (`max 40.7 ms` / `600 ms` limit) via Stockfish-style precomputed turn-context accumulator (`16` constant context features + `16` incremental positional features)
+- **Upgrade over `gen25_tactical_stack`**: Embedded **`32 → 48 → 24 → 1` NNUE value net** (`2,785` params, `Int8` quantized, trained on `195,682` self-play/mixed positions across Iterations 1–2) added as a positional residual (`α = 1000`) inside `evalPly2`.
+- **Fixed-budget `multiblock.js` vs `gen25_tactical_stack` (`900 pairs = 1,800g`, seeds `7700000..7700899`, 3/3 blocks positive)**:
+  - **`995W-780L-25D`** (`55.97%` pair score, **`+42 Elo`**, `95% CI +27..+57 Elo`, **`238 WW` vs `136 LL`**, **`z=5.61`, `p < 10^-7`**; blocks `+64, +19, +42`)
+  - Scale progression vs `gen25`: `α=35 (+0)` → `α=150 (+9..+13)` → `α=280 (+17)` → `α=450 (+27..+32)` → `α=700 (+40)` → **`α=1000 (+42)`**
+  - Combined vs `CHALLENGER-I` (`gen23`): `gen25` beat `gen23` by **`+56 Elo` (`1,389-1,007-4`, `z=8.65`, 2,400g)** → `gen26_nnue_v2` is ~**`+98 Elo`** above `CHALLENGER-I`!
+- **Progression Gatekeeper (`nnue_v1_a450`, 600g, 24 workers)**:
+  - **All 4 Judy presets combined**: **`93.6%` all-time record** (`rush 95.0%`, `guardian 95.5%`, `phantom 94.0%`, `sniper 90.0%`)
+  - **`gen16_lava`**: **`80.0%` (+99.9 HP diff)** — all-time record!
+
+### Previous Master (`bots/gen25_tactical_stack.js`)
 - **Size**: `50.67 KiB` / `128 KiB` limit
 - **Determinism**: `4/4` bit-identical replays PASSED
 - **Speed**: `0.90–1.25 ms` avg single-threaded (`max 21.7 ms` / `600 ms` limit)

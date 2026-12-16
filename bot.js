@@ -47,6 +47,37 @@ function decide(s, m) {
     "killModeItemScale": 0.22
   }/*END_PARAMS*/;
 
+
+  if (!m.nn) {
+    const b64 = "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";
+    const sc = [0.0051162,0.0020055,0.004053,0.0015075,0.0059052,0.0005098];
+    const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const lut = new Uint8Array(128);
+    for (let i = 0; i < 64; i++) lut[abc.charCodeAt(i)] = i;
+    const raw = new Int8Array(2785);
+    let bi = 0;
+    for (let i = 0; i < b64.length; i += 4) {
+      const c0 = lut[b64.charCodeAt(i)], c1 = lut[b64.charCodeAt(i + 1)];
+      const c2 = b64.charCodeAt(i + 2) === 61 ? -1 : lut[b64.charCodeAt(i + 2)];
+      const c3 = b64.charCodeAt(i + 3) === 61 ? -1 : lut[b64.charCodeAt(i + 3)];
+      const n = (c0 << 18) | (c1 << 12) | ((c2 < 0 ? 0 : c2) << 6) | (c3 < 0 ? 0 : c3);
+      if (bi < 2785) raw[bi++] = (n >> 16) & 255;
+      if (c2 >= 0 && bi < 2785) raw[bi++] = (n >> 8) & 255;
+      if (c3 >= 0 && bi < 2785) raw[bi++] = n & 255;
+    }
+    const W1 = new Float32Array(48 * 32), b1 = new Float32Array(48);
+    const W2 = new Float32Array(24 * 48), b2 = new Float32Array(24);
+    const W3 = new Float32Array(24);
+    let o = 0;
+    for (let i = 0; i < 1536; i++) W1[i] = raw[o++] * sc[0];
+    for (let i = 0; i < 48; i++) b1[i] = raw[o++] * sc[1];
+    for (let i = 0; i < 1152; i++) W2[i] = raw[o++] * sc[2];
+    for (let i = 0; i < 24; i++) b2[i] = raw[o++] * sc[3];
+    for (let i = 0; i < 24; i++) W3[i] = raw[o++] * sc[4];
+    const b3 = raw[o++] * sc[5];
+    m.nn = { W1, b1, W2, b2, W3, b3, acc: new Float32Array(48), h1: new Float32Array(48) };
+  }
+
   const W = s.W || 960;
   const H = s.H || 540;
   const me = s.me;
@@ -1039,6 +1070,93 @@ function decide(s, m) {
 
   let bestSc = -1e15;
   let bestDx = 0, bestDy = 0;
+
+  // Precompute turn-constant NNUE context accumulator (features 16..31) ONCE per turn
+  const nn = m.nn;
+  const foeZmNow = foeVisible ? zoneMaskAt(foe.x, foe.y) : 0;
+  const foeOwnBitNow = foe.mastery === "lava" ? 1 : foe.mastery === "ice" ? 2 : 4;
+  const f14_foeInHostile = ((foeZmNow & ~foeOwnBitNow) !== 0) ? 1 : 0;
+  const f15_foeInIce = ((foeZmNow & 2) && foe.mastery !== "ice") ? 1 : 0;
+  {
+    const ctx = [
+      clamp(me.hp / 200, 0, 1),
+      clamp(foe.hp / 200, 0, 1),
+      clamp((me.hp - foe.hp) / 200, -1, 1),
+      clamp(me.cd || 0, 0, 1),
+      clamp(foe.cd || 0, 0, 1),
+      me.ultFire > 0 ? min(1, me.ultFire / 5) : 0,
+      foe.ultFire > 0 ? min(1, foe.ultFire / 5) : 0,
+      foe.ultStorm > 0 ? min(1, foe.ultStorm / 5) : 0,
+      (me.ultStacks || 0) / 5,
+      (foe.ultStacks || 0) / 5,
+      min(1.5, myBuffCount / 3),
+      min(1.5, foeBuffCount / 3),
+      myMastery === "lava" ? 1 : 0,
+      foe.mastery === "lava" ? 1 : 0,
+      min(1, (me.iceArmorHp || 0) / 60),
+      min(1, (foe.iceArmorHp || 0) / 60),
+    ];
+    const W1 = nn.W1, b1 = nn.b1, acc = nn.acc;
+    for (let j = 0; j < 48; j++) {
+      const row = j * 32 + 16;
+      let s0 = b1[j] + W1[row - 2] * f14_foeInHostile + W1[row - 1] * f15_foeInIce;
+      for (let k = 0; k < 16; k++) s0 += W1[row + k] * ctx[k];
+      acc[j] = s0;
+    }
+  }
+  const nnEvalPos = (x, y, losV, bankV) => {
+    const dF = hypot(x - foeNextX, y - foeNextY);
+    const clrW = min(x - 16, W - 16 - x, y - 16, H - 16 - y);
+    const zm = zoneMaskAt(x, y);
+    const inL = ((zm & 1) && myMastery !== "lava") ? 1 : 0;
+    const inI = ((zm & 2) && myMastery !== "ice") ? 1 : 0;
+    const inS = ((zm & 4) && myMastery !== "storm") ? 1 : 0;
+    const inO = (zm & ownBit) ? 1 : 0;
+    let inB = 0;
+    if (zm === 0) {
+      let gx = x >> 4, gy = y >> 4;
+      if (gx < 0) gx = 0; else if (gx >= ZG_W) gx = ZG_W - 1;
+      if (gy < 0) gy = 0; else if (gy >= ZG_H) gy = ZG_H - 1;
+      const idx = gy * ZG_W + gx;
+      if (zTick[idx] !== curZTick) fillZCell(idx, gx, gy);
+      if ((zMaybe[idx] & ~zDefIn[idx] & ~ownBit) !== 0) inB = 1;
+    }
+    let minItD = 400;
+    for (let i = 0; i < items.length; i++) {
+      const d = hypot(x - items[i].x, y - items[i].y);
+      if (d < minItD) minItD = d;
+    }
+    let blP = 0;
+    for (let i = 0; i < enemyBLs.length; i++) {
+      const bl = enemyBLs[i];
+      const d = hypot(x - (bl.x + (bl.vx || 0) * 0.2), y - (bl.y + (bl.vy || 0) * 0.2));
+      const p = 1 - d / 160;
+      if (p > blP) blP = p;
+    }
+    let openEx = 0;
+    if (x + 36 < W - 20 && !hasContact(x + 36, y, 16) && ((zoneMaskAt(x + 36, y) & ~ownBit) === 0)) openEx++;
+    if (x - 36 > 20 && !hasContact(x - 36, y, 16) && ((zoneMaskAt(x - 36, y) & ~ownBit) === 0)) openEx++;
+    if (y + 36 < H - 20 && !hasContact(x, y + 36, 16) && ((zoneMaskAt(x, y + 36) & ~ownBit) === 0)) openEx++;
+    if (y - 36 > 20 && !hasContact(x, y - 36, 16) && ((zoneMaskAt(x, y - 36) & ~ownBit) === 0)) openEx++;
+    const f0 = min(1.5, dF / 600), f1 = min(1.0, dF / 180), f2 = losV, f3 = bankV;
+    const f4 = clamp(clrW / 120, 0, 1), f5 = inL, f6 = inI, f7 = inS, f8 = inO, f9 = inB;
+    const f10 = minItD / 400, f11 = blP, f12 = openEx * 0.25, f13 = min(1.2, hypot(x - W * 0.5, y - H * 0.5) / 500);
+    const W1 = nn.W1, acc = nn.acc, h1 = nn.h1, W2 = nn.W2, b2 = nn.b2, W3 = nn.W3;
+    for (let j = 0; j < 48; j++) {
+      const r = j * 32;
+      const v = acc[j] + W1[r]*f0 + W1[r+1]*f1 + W1[r+2]*f2 + W1[r+3]*f3 + W1[r+4]*f4 + W1[r+5]*f5 + W1[r+6]*f6 + W1[r+7]*f7 + W1[r+8]*f8 + W1[r+9]*f9 + W1[r+10]*f10 + W1[r+11]*f11 + W1[r+12]*f12 + W1[r+13]*f13;
+      h1[j] = v > 0 ? v : 0;
+    }
+    let out = nn.b3;
+    for (let i = 0; i < 24; i++) {
+      const r = i * 48;
+      let v = b2[i];
+      for (let j = 0; j < 48; j++) v += W2[r + j] * h1[j];
+      if (v > 0) out += W3[i] * v;
+    }
+    return out;
+  };
+
   const foeNextX = foe.x + m.fvx * 0.1;
   const foeNextY = foe.y + m.fvy * 0.1;
   const dirsP2Base = [
@@ -1104,6 +1222,12 @@ function decide(s, m) {
       } else {
         sc2 -= queryNav(targetDistArr, p2[0], p2[1], foe.x, foe.y) * P.navWeight * 0.8;
       }
+    }
+
+    if (foeVisible) {
+      const l2 = los1 ? 1 : (hasLOS(p2[0], p2[1], foeNextX, foeNextY) ? 1 : 0);
+      const b2 = (!l2 && bank1) ? 1 : 0;
+      sc2 += 1000 * nnEvalPos(p2[0], p2[1], l2, b2);
     }
     return sc2;
   };
