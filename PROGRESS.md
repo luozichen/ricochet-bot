@@ -5,7 +5,16 @@
 ## Terrain Edition (`vendor/ricochet-arena`, commit `a4f544d`)
 Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Elemental Ammo (3 stacks), Elemental Ults (5 stacks), dynamic expanding polygon zones, 200 HP, 65 HP Shield buffer, Ball Lightnings, Backstab (`1.95×` within `135px`), 4 new items (`medkit`/`haste`/`ricochet`/`vamp`), and 4 new official presets (`rush`, `sniper`, `phantom`, `guardian`).
 
-### Current Master (`bot.js` — `gen28_nnue3_dual`)
+### Current Master (`bot.js` — `gen29_nnue3_i2_p1p2`)
+- **Size**: `72.80 KiB` / `128 KiB` limit (`14.63 KiB` Base64 `Int8` dual-head weights)
+- **Speed**: `4.09 ms` avg / `73.91 ms` max (limit `600 ms`)
+- **Upgrade over `gen28_nnue3_dual`**: **NNUE-3.0 Iteration 2 (`413,479` high-level rows, `va_bce 0.6123 → 0.6089`, `va_hp 0.1968 → 0.1785`)** + **dual-head evaluation on BOTH `p1` (`0.35×`) and `p2` (`1.0×`)** so `Top-6` beam-search pruning uses the neural evaluator!
+- **Fixed-budget `multiblock.js` vs `gen28_nnue3_dual` (`900 pairs = 1,800g`, seeds `9900000..9900899`)**:
+  - **`846W-772L-182D`** (`52.06%` pair score, **`+14 Elo`**, `95% CI +1..+28 Elo`, **`161 WW` vs `131 LL`**, **`z=2.05`, `p=0.0402`**; blocks `-4, +21, +26`)
+  - All 3 Iter-2 candidates beat `gen28`: `i2_a1400_b800 (+7)`, `i2_a1600_b1000 (+11)`, **`i2_p1p2 (+14)`**
+  - Cumulative climb above `CHALLENGER-I` (`gen23`): **`~+132 Elo`!**
+
+### Previous Master (`bots/gen28_nnue3_dual.js`)
 - **Size**: `72.72 KiB` / `128 KiB` limit (includes `14.63 KiB` Base64 `Int8` dual-head weights)
 - **Speed**: `2.80 ms` avg / `30.37 ms` max (limit `600 ms`) via Stockfish-style precomputed 38-feature turn-context accumulator
 - **Upgrade over `gen27_nnue_v3_big` (`CHALLENGER-II`)**: **NNUE-3.0 Dual-Head `ReLU²`** (`54 → 128 → 32 → [win_logit, 3s ΔeffHP]`, Parameter-Golf `ReLU²` + `EMA` trained on `199,894` pure high-level `gen27/26/25` rows):

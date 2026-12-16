@@ -308,16 +308,16 @@ if (!isMainThread) {
     else if (args[i] === "--out") outPath = path.resolve(args[++i]);
   }
   const botPaths = {
+    gen28: resolveBotPath("bots/gen28_nnue3_dual.js"),
     gen27: resolveBotPath("bots/gen27_nnue_v3_big.js"),
     gen26: resolveBotPath("bots/gen26_nnue_v2.js"),
-    gen25: resolveBotPath("bots/gen25_tactical_stack.js"),
   };
-  // Pure high-level self-play mix: 60% gen27 vs gen27, 20% gen27 vs gen26, 20% gen27 vs gen25
+  // Pure top-tier Iteration 2 self-play mix: 60% gen28 vs gen28, 20% gen28 vs gen27, 20% gen28 vs gen26
   const matchups = [
-    ["gen27", "gen27"], ["gen27", "gen27"], ["gen27", "gen27"],
-    ["gen27", "gen27"], ["gen27", "gen27"], ["gen27", "gen27"],
-    ["gen27", "gen26"], ["gen26", "gen27"],
-    ["gen27", "gen25"], ["gen25", "gen27"],
+    ["gen28", "gen28"], ["gen28", "gen28"], ["gen28", "gen28"],
+    ["gen28", "gen28"], ["gen28", "gen28"], ["gen28", "gen28"],
+    ["gen28", "gen27"], ["gen27", "gen28"],
+    ["gen28", "gen26"], ["gen26", "gen28"],
   ];
   const chunks = Array.from({ length: numWorkers }, () => []);
   for (let i = 0; i < totalGames; i++) {
