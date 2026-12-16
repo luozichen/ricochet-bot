@@ -5,7 +5,16 @@
 ## Terrain Edition (`vendor/ricochet-arena`, commit `a4f544d`)
 Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Elemental Ammo (3 stacks), Elemental Ults (5 stacks), dynamic expanding polygon zones, 200 HP, 65 HP Shield buffer, Ball Lightnings, Backstab (`1.95×` within `135px`), 4 new items (`medkit`/`haste`/`ricochet`/`vamp`), and 4 new official presets (`rush`, `sniper`, `phantom`, `guardian`).
 
-### Current Master (`bot.js` — `gen26_nnue_v2`)
+### Current Master (`bot.js` — `gen27_nnue_v3_big`)
+- **Size**: `61.62 KiB` / `128 KiB` limit (includes `5.50 KiB` Base64 `Int8` neural weights)
+- **Speed**: `1.90 ms` avg (`29.45 ms` max / `600 ms` limit) via Stockfish-style precomputed turn-context accumulator
+- **Upgrade over `gen26_nnue_v2`**: Scaled NNUE brain from `32 → 48 → 24 → 1` (`2,785` params) to **`32 → 64 → 32 → 1` (`4,225` params, `5.50 KiB` Base64 Int8)** trained on **`343,605` positions** (Iterations 1–3).
+- **Fixed-budget `multiblock.js` vs `gen26_nnue_v2` (`900 pairs = 1,800g`, seeds `7800000..7800899`, 3/3 blocks positive)**:
+  - **`909W-809L-82D`** (`52.78%` pair score, **`+19 Elo`**, `95% CI +6..+33 Elo`, **`174 WW` vs `134 LL`**, **`z=2.78`, `p=0.0055`**; blocks `+15, +16, +27`)
+  - All 4 `v3` candidates beat `gen26_nnue_v2`: `v3_a1000 (+9)`, `v3_p1p2 (+12)`, `v3_a1400 (+14)`, **`v3_big_a1000 (+19)`**
+  - Cumulative climb over `CHALLENGER-I` (`gen23`): `gen23 → gen25 (+56)` → `gen26 (+42)` → `gen27 (+19)` ≈ **`+117 Elo` above `CHALLENGER-I`!**
+
+### Previous Master (`bots/gen26_nnue_v2.js`)
 - **Size**: `59.75 KiB` / `128 KiB` limit (includes `3.63 KiB` Base64 `Int8` neural weights)
 - **Determinism**: `4/4` bit-identical replays PASSED
 - **Speed**: `1.31–1.55 ms` avg single-threaded (`max 40.7 ms` / `600 ms` limit) via Stockfish-style precomputed turn-context accumulator (`16` constant context features + `16` incremental positional features)
