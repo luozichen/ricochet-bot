@@ -5,7 +5,18 @@
 ## Terrain Edition (`vendor/ricochet-arena`, commit `a4f544d`)
 Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Elemental Ammo (3 stacks), Elemental Ults (5 stacks), dynamic expanding polygon zones, 200 HP, 65 HP Shield buffer, Ball Lightnings, Backstab (`1.95×` within `135px`), 4 new items (`medkit`/`haste`/`ricochet`/`vamp`), and 4 new official presets (`rush`, `sniper`, `phantom`, `guardian`).
 
-### Current Master (`bot.js` — `gen27_nnue_v3_big` / **`CHALLENGER-II`**)
+### Current Master (`bot.js` — `gen28_nnue3_dual`)
+- **Size**: `72.72 KiB` / `128 KiB` limit (includes `14.63 KiB` Base64 `Int8` dual-head weights)
+- **Speed**: `2.80 ms` avg / `30.37 ms` max (limit `600 ms`) via Stockfish-style precomputed 38-feature turn-context accumulator
+- **Upgrade over `gen27_nnue_v3_big` (`CHALLENGER-II`)**: **NNUE-3.0 Dual-Head `ReLU²`** (`54 → 128 → 32 → [win_logit, 3s ΔeffHP]`, Parameter-Golf `ReLU²` + `EMA` trained on `199,894` pure high-level `gen27/26/25` rows):
+  - **54 symmetric zero-leak features**: adds individual buff timers (`shield/power/prism/haste/cloak/ricochet/vamp`), Panic/Slow/Burn debuffs, elemental ammo, own-zone distance, item-race advantage, and enemy `inOwn`/`openEx` corner-pin symmetry.
+  - **Dual-head scoring**: `1400 * win_logit + 800 * tanh(dHp3s)` combines long-term win probability with immediate 3-second HP-trade prediction.
+- **Fixed-budget `multiblock.js` vs `gen27_nnue_v3_big` (`900 pairs = 1,800g`, seeds `9700000..9700899`, 3/3 blocks positive)**:
+  - **`886W-795L-119D`** (`52.53%` pair score, **`+18 Elo`**, `95% CI +3..+32 Elo`, **`179 WW` vs `145 LL`**, **`z=2.45`, `p=0.0144`**; blocks `+30, +13, +9`)
+  - Also confirmed `nnue3_dual_a1800_b0`: `+15 Elo` (`882-806-112`, `z=2.09`, `p=0.0368`, 3/3 blocks positive)
+  - Cumulative climb above `CHALLENGER-I` (`gen23`): **`~+118 Elo`!**
+
+### Previous Master (`bots/gen27_nnue_v3_big.js` / **`CHALLENGER-II`**)
 - **Releases**:
   - `releases/CHALLENGER-II-RAW.js` (`61.62 KiB / 128 KiB`, `4/4` determinism, `1.41–1.91 ms` avg / `21.2 ms` max)
   - `releases/CHALLENGER-II.js` (**heavy anti-AI obfuscated**, `117.23 KiB / 128 KiB`, **`1,907 turns, 0 diffs`** bit-identical, `13.51 ms` avg / `100.15 ms` max)
