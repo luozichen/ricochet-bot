@@ -5,7 +5,14 @@
 ## Terrain Edition (`vendor/ricochet-arena`, commit `a4f544d`)
 Major engine overhaul by Judy: Elemental Mastery (`lava`/`ice`/`storm`), Elemental Ammo (3 stacks), Elemental Ults (5 stacks), dynamic expanding polygon zones, 200 HP, 65 HP Shield buffer, Ball Lightnings, Backstab (`1.95×` within `135px`), 4 new items (`medkit`/`haste`/`ricochet`/`vamp`), and 4 new official presets (`rush`, `sniper`, `phantom`, `guardian`).
 
-### Current Master (`bot.js` — `gen30_ember_mech`)
+### Current Master (`bot.js` — `gen31_nnue4_dual`)
+- **Size**: `74.8 KiB` / `128 KiB` limit (`14.63 KiB` Base64 `Int8` dual-head weights)
+- **Upgrade over `gen30_ember_mech`**: **NNUE-4.0 Dual-Head `ReLU²`** (`54 → 128 → 32 → [win_logit, 3s ΔeffHP]`, `1400·win + 800·tanh(dHp3s)`) trained directly on `146,469` pure Lava-Ult-Chaining rows (`50% gen30 vs EMBER-II`, `40% gen30 vs gen30`, `10% gen30 vs EMBER`; `va_bce = 0.6021`, `va_acc = 66.34%`).
+- **Fixed-budget `multiblock.js` (`300 pairs = 600g`, seeds `12100000..12100299`)**:
+  - **vs `gen30_ember_mech`**: **`321W-277L-2D`** (`53.67%`, **`+26 Elo`**, `z=1.91`, `p=0.056`, **3/3 blocks positive**: `+3, +26, +47`)
+  - **vs `judy/EMBER-II.js`**: **`303W-293L-4D`** (`50.83%`, **`+6 Elo`** — new all-time high vs `EMBER-II`, up `+183 Elo` from `CHALLENGER-I`'s `-177 Elo`!)
+
+### Previous Master (`bots/gen30_ember_mech.js`)
 - **Size**: `52.62 KiB` / `128 KiB` limit (pure classical base — **no NNUE attached yet!**)
 - **Speed**: `2.09 ms` avg / `34.72 ms` max (limit `600 ms`)
 - **Upgrade over `gen25`/`gen29`**: Ported all 5 exact Terrain Edition meta mechanics discovered from `judy/EMBER-II.js`:
