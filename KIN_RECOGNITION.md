@@ -60,7 +60,7 @@ so those frames score `pr≈0` while `ab` sits at the cap), dragging the *ongoin
 ~0.84 toward ~0.3. Harmless because the latch already holds the identity, but worth skipping those
 frames in the filter.
 
-## The switch
+
 At the top of the config block, immediately after `}/*END_PARAMS*/;`:
 
 ```js
