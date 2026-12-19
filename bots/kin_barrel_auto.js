@@ -60,6 +60,7 @@ function decide(s, m) {
   const KIN_THRESH = 0.30;                        // matched-filter score treated as "kin"
   const KIN_HELLO = 1.5;                          // seconds of opening handshake
   const KIN_SPIN_MIN = 8.0;                       // rad of barrel travel in that window => kin
+  const KIN_FOE_MEM = 8.0;                        // seconds a sighted foreign tank keeps the mode ON through a cloak
   const KIN_FORCE = 0;                            // 1 = suppress kin unconditionally (kin_on build)
 
 
@@ -698,7 +699,9 @@ function decide(s, m) {
         const ab = Math.abs(q);
         st.prods.push(pr); st.abss.push(ab); st.sum += pr; st.abssum += ab;
         while (st.prods.length > KIN_W) { st.sum -= st.prods.shift(); st.abssum -= st.abss.shift(); }
-        if (s.t <= KIN_HELLO) st.travel = (st.travel || 0) + turn;   // opening-handshake signature
+        // skip the very first turn: it is the transition from the tank's SPAWN angle into the spin's
+        // opening frame, worth up to +/-pi, random per tank, and a constant bias on the travel.
+        if (s.t <= KIN_HELLO && s.t > 0.15) st.travel = (st.travel || 0) + turn;
       }
       st.prevA = f.angle || 0;
       const sc = (st.abssum > 1e-6) ? (st.sum / st.abssum) : 0;
@@ -708,11 +711,17 @@ function decide(s, m) {
       // Firing gaps can no longer break the friendship, and a fluke cannot stick.
       if (!st.hello && st.travel !== undefined && s.t <= KIN_HELLO + 0.4 &&
           Math.abs(st.travel) >= KIN_SPIN_MIN) st.hello = st.travel > 0 ? 1 : -1;
-      if (st.hello || sc >= KIN_THRESH) st.kin = 1;
-      else if (sc <= -KIN_THRESH) st.kin = 0;
+      // Positive ID is the handshake ONLY. A correlation crossing is a coin flip on a 32-frame
+      // window, so latching on it would eventually mark a FOREIGN tank as kin - the costly failure,
+      // because it means ignoring a real enemy. The correlation keeps the opposite job: clearing a
+      // latched kin when the foe's barrel is firmly anti-correlated with our code.
+      if (st.hello) st.kin = 1;
+      else if (sc <= -0.50) st.kin = 0;
       if (st.kin) anyKin = true; else anyNonKin = true;
       if (!st.kin && !kinAlt) kinAlt = f;
     }
+    if (anyNonKin) m.lastFoeSeen = s.t;              // remember when a FOREIGN tank was last visible
+    if (!anyNonKin && m.lastFoeSeen !== undefined && s.t - m.lastFoeSeen < KIN_FOE_MEM) anyNonKin = true;
     kinMode = anyKin && (anyNonKin || KIN_FORCE === 1);
   }
 
