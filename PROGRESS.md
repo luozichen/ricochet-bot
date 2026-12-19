@@ -396,3 +396,323 @@ Tested 5 distinct macro philosophies (`controller`, `v5`, `predator`, `evader`, 
 | 2026-12-16 | `p20_beam2_navp2_050` | `gen14` | 790 | 300-280-210 | 51.3% | Ptnml `[47,51,177,75,45]` | — | **REJECTED** (+9 Elo) | Run 1 53.3% (400g) + Run 2 49.2% (390g) |
 | 2026-12-16 | **`p20_beam2_navp2_080`** | `gen14` | **800** | **322-263-215** | **53.7%** | Ptnml `[40,67,155,70,68]` | — | **PROMOTED (+26 Elo, 99.4% conf, p=0.0063!)** | 2-Ply lookahead peak at `0.80` (Run 1: 400g 53.5% + Run 2: 400g 53.9%; `68 WW` vs `40 LL`!) -> **`gen15_beam2_nav08`** |
 | 2026-12-16 | `p20_beam2_navp2_100` | `gen14` | 400 | 162-140-98 | 52.8% | Ptnml `[21,36,74,38,31]` | -0.34 | Positive (+19 Elo) | Slightly below `0.80` peak (`53.9%` on same seeds) |
+
+### Ember-mechanism port campaign on the classical base (2026-12-17)
+
+把 `judy/EMBER-II.js` 与本仓 `gen30_ember_mech` 做机制级对照后，将 Ember 独有、gen30 中还没有的
+机制逐个实现成单机制候选，跑严格 SPRT（H1 = +24.4 Elo，种子 13.xM，16 workers，2 局 smoke 先行）。
+**结果：16 个候选无一通过；最强经典机器人仍是 `gen30_ember_mech`。**
+
+| 候选 | 机制 | 结果 | 局数 |
+|---|---|---|---|
+| `t_e_health` | 致命性按有效 HP（hp+盾+冰甲）判定 | REJECTED 50.0%（+0，决策完全一致） | 160 |
+| `t_e_exit` | 离开污染域的记忆航点与「走出去」奖励 | REJECTED 47.6%（−17） | 164 |
+| `t_e_unstick` | 停滞检测 + 强制脱困方向 | REJECTED 47.3%（−18） | 264 |
+| `t_e_trend` | 用速度趋势决定提前量质量 | REJECTED 49.1%（−6） | 568 |
+| `t_e_beam` | 对手瞄准线（beam）威胁走廊 | REJECTED 48.4%（−11） | 520 |
+| `t_e_risk` | 按真实伤害 / 闪电加权危险度 | REJECTED 43.1%（−48） | 160 |
+| `t_e_landed` | 到位后守住充能格 | REJECTED 46.9%（−22） | 398 |
+| `t_e_medkit265` | 血包需求按有效 HP | REJECTED 47.3%（−18） | 188 |
+| `t_e_no_buffcount` | 去掉 buff 数量优势模型 | REJECTED 48.4%（−11） | 380 |
+| `t_e_ember_want` | Ember 的无状态理想距离（含 hot 85/147） | SPRT +15 Elo（LLR +2.883）未裁决 → 多重 block 复测 **+4 Elo（CI −4..+12, z=1.05, p=0.295）判定无效** | 1200 + 2400 |
+| `t_e_lavalock` | 永远岩浆 | REJECTED 50.0%（+0，改的是死代码） | 160 |
+| `t_e_hotdive` | 火大招期间贴身到 85px | REJECTED 49.5%（−4） | 280 |
+| `t_e_alt_for_lava` | 对岩浆对手专抢另一元素弹药 | REJECTED 48.8%（−9） | 160 |
+| `t_e_bank_last` | 反弹球降级为兜底选项（Ember 的 `if(direct) continue`） | REJECTED（13.6M：47.3%，−18；13.7M 复测：49.5%，−3） | 264 + 414 |
+| `m2_puddle_growth_band_combo` | 旧候选（基数核对，非本回合实现） | REJECTED 35.6%（−103） | 160 |
+| `m1_puddle_dijkstra_32ray` | 同上 | REJECTED 29.4%（−152） | 160 |
+| `arch6_minimax_mobility` | 同上 | REJECTED 30.0%（−147） | 160 |
+| `merge_clean_3` | 同上 | REJECTED 32.5%（−127） | 160 |
+
+要点：
+
+1. **Ember 的价值已经在 gen30 里**：lava 常驻、岩浆边缘格 Dijkstra 导航、开局速大 + `prep` 连充、
+   按距离释放岩浆大招 + 蓄力不射击、vamp 1.15× / ricochet 660px 物理。其余机制不是「缺失」，
+   而是本机已用更集成的方式实现（`vHaz` 胜过瞄准线走廊、16 射线逃逸梯度胜过离开航点、
+   `stuckPen` 胜过停滞检测），照搬只会在搜索中重复计威胁、或用粗暴方向覆盖搜索。
+2. **`masteryMode: "lava"` 是死代码**：gen30/gen31 的 `adaptive_ls` 分支永不执行——实测 1000 个
+   种子里地图规则说 storm 有 444 次，机器人实际选 storm 0 次。发布版 `CHALLENGER-II-RAW.js`
+   仍是 `adaptive_ls`，会在约 44% 对局里选 storm；非岩浆精通要吃火系 `fireMult 1.42` 加成与
+   burn 持续伤害（旧剖检中 burn 占受伤 38.8%，是最大单项），观战时「被火弹打死」即来源于此。
+3. **火系大招机制**（engine：`ultFireRateMult 4x`、每 3 发一颗火弹 2× 伤害、命中生成临时岩浆池 +
+   78px 溅射且**跳过岩浆精通**）：1v1 中溅射打不到任何人（射手脚与直击目标都被排除），它本质是
+   多人模式武器；`health()` 同理是多人目标排序机制（1v1 只有一个对手，实测决策完全一致）。
+4. 校准事实：13.0M / 13.4M / 13.5M / 13.6M / 13.7M 种子段相互独立（各 400 种子比对，0 张地图碰撞）。
+   空转对手的 0-diff 探针只覆盖非交战区（无弹道、无受伤），对交战相关机制会低估分歧。另：`t_e_unstick`（13.0M）与 `t_e_bank_last`（13.6M）曾出现完全相同的分组计数（`[21,0,97,0,14]` / 132 对），已查为不同种子段上的计数巧合——文件互异且 md5 与远端一致、各自日志种子正确、两段 400 种子比对 0 张地图碰撞；LLR 只依赖累计计数，故停止点也随之相同。13.7M 复测得到不同计数（`[21,1,165,1,19]` / 207 对，−3 Elo），确认非工具缺陷，且有害方向一致。
+
+**以上 14 个 `t_e_*` 候选与 4 个旧候选均记为已关闭，不要重测。**
+
+### 各线对拍：经典 / 发布版 / Ember-2（2026-12-17）
+
+判定「本地到底有没有东西强过已提交的 Challenger 2」以及「经典组合相对 Ember 2 处在什么位置」。
+固定预算多重 block（4 × 300 张地图 = 1200 对 / 2400 局，16 workers），种子段彼此独立。
+
+| 对拍 | 结果 |
+|---|---|
+| `gen30_ember_mech`（纯经典，无 NNUE）vs `gen27_nnue_v3_big`（＝发布版 `CHALLENGER-II-RAW.js`） | **1200 对：57.21%（SE 1.05%），+50 Elo（95% CI 36..65），z=6.89，p<0.0001**；四个 block 全正（+60 / +50 / +35 / +57） |
+| `bot.js`（＝gen31 NNUE，现任 master）vs `gen27_nnue_v3_big` | 1200 对：53.10%（SE 1.04%），+22 Elo（95% CI 7..36），z=2.99，p=0.0028（blocks +19 / +4 / +44 / +19） |
+| `gen30_ember_mech` vs `judy/EMBER-II.js`（Ember 2，md5 `5f01fd47f77b504e9c9f3c2d0a8465fa`） | 1200 对：50.56%（SE 0.98%），+4 Elo（95% CI −9..+17），z=0.58，p=0.565 → **统计上打平**（blocks +14 / +25 / −8 / −16） |
+
+结论：
+
+1. **本地远强于已提交的 Challenger 2**：纯经典 `gen30_ember_mech` 领先发布版 `gen27` 约 +50 Elo，
+   且发布版仍是 `"masteryMode": "adaptive_ls"`（约 44% 对局选 storm，吃火系 `fireMult 1.42` 与 burn），
+   观战时「Ember 用火弹打死 Challenger」的观感与此一致——被看的是落后约一个档次的旧构建。
+2. **经典组合与 Ember 2 打平（+4 Elo，CI 跨零，p=0.57）**，既非落后也不是「明显更强」。
+   16 个机制级候选全部 ≤0 说明 Ember 剩余的长处不可移植；本机的独有部分（2-ply beam、Dijkstra 导航、
+   物品经济、NNUE）换来的只是追平，而非大量超出。若仍需拉开，方向不在「再移植机制」，
+   而在换对手分布（把 Ember-2 作为陪练加入自对弈/训练混合）或换赛制（FFA：`health()` 与火弹溅射
+   在 1v1 里因排除射手脚与直击目标而天然失效）。
+3. **现任 NNUE master（gen31）反而低于经典 gen30**：以 gen27 为共同锚点推得 gen30 ≈ gen31 + 28 Elo
+   （`+50` vs `+22`）。已发起直接对拍 `gen30_ember_mech` vs `bot.js`（种子 14.2M）确认；
+   若确认，则「重新提交」应选经典线，而不是现任 NNUE master。
+4. 文件别名（同一份 bot 多个名字，勿当不同选手）：`gen30_classic_ember.js` ≡ `gen30_ember_mech.js`
+   （md5 `930a8f20bfcc7acd64906f34f51632a7`）；`bot.js` ≡ `gen31_nnue4_a1400_b800.js` ≡
+   `gen31_nnue4_dual.js`（md5 `bbf7d632991498a3cd032eb3164d1117`）。
+
+### 经典线 vs Ember 2：37 个候选 + ply-3 确认（2026-12-17）
+
+用户设定的目标：造出一个比 Ember 2 更强的**纯经典**构建。所有候选直接以 Ember 2
+（`judy/EMBER-II.js`）为对手跑 SPRT / 多重 block，`gen30_ember_mech` 作通用性锚点。
+
+基线：
+- `gen30_ember_mech` vs Ember 2：1200 对 50.56%（+4 Elo，CI −9..+17，p=0.565）→ **打平**。
+- 1200 局聚合的伤害剖面：直击 54.4% / 火弹 36.5% / 全部 DoT 5.8%；命中率 14.7% vs 15.3%；
+  大招窗口占用 59.3% vs 61.2%；平均承伤 148、造成 147 → **各维度全面对称**。
+- **地形 debuff 绕过精通免疫**（engine `applyDebuff`: `!terrain && immune(...)`）：火弹生成的
+  岩浆池会烧岩浆精通坦克。池火只占承伤 1.3%，却造成我们 **27% 的死亡**（低血线补刀，随
+  ×1.5/10s 的 DoT 递增）。
+
+37 个候选（全部 ≤ +8 Elo，绝大多数为负）：
+
+| 家族 | 候选 | 结果 |
+|---|---|---|
+| Ember 机制移植 | 18 个 `t_e_*` | 全部 ≤ 0 |
+| 防火窗口参数 | `t_e_foehot305` / `t_e_foehot018` | 50.0% / 49.7% |
+| 火弹闪避半径 | `t_e_bombmargin` / `t_e_bombmargin12` | −22 / −21 |
+| 热窗口贴身 | `t_e_hotdive`（vs Ember 2 复测） | −26 |
+| 瞄准抖动 | `t_e_mixup042` / `t_e_mixup028` | +3 / −14 |
+| 射击选择性 | `t_e_thresh660` / `t_e_thresh740` / `t_e_farcap300` | −53 / −54 / −39 |
+| 岩浆地带经济 | `t_e_lava_farm_off` / `_pen_up` / `_pen_down` | −17 / −18 / −17 |
+| ply-2 束宽 | `t_e_beam4` / `t_e_beam8` / `t_e_beam10` | +6 / −15 / +3 |
+| **搜索深度（新）** | `t_e_ply3` / `t_e_ply3_deep` / `t_e_ply3_hard` | **+8 / +4 / −7** |
+
+要点：
+
+1. **参数家族全部撞在尖峰上**：`lava_pen_up` 与 `lava_pen_down` 方向相反而同样损失 ~17 Elo →
+   参数处于尖锐局部最优，单参数扰动在结构上无法取胜（瞄准 ±0.042 rad 与 navP2 0.80 也是同类尖峰）。
+2. **分辨率下限**：1200 对（2400 局）的配对分 SE ≈ 1.0pp ≈ 7 Elo，±6 Elo 的效应需要约 4 倍局数
+   才能到 z=2。所谓"严格门槛"（+24 Elo）其实就是这个游戏可测的下限；门槛以下的正结果不要当信号。
+3. **只有搜索深度真正有效**：把 2-ply 的自走 rollout 扩成 3-ply（顶层 2 个 ply-2 节点再走一步，
+   危险段延后一个区间并降权，影响权重是最弱档 0.22/9000/1.2）：
+   - vs Ember 2，**12000 局（6000 对）：50.99%（SE 0.44%），+7 Elo（95% CI 1..13），z=2.25，p=0.024**
+     —— 本回合唯一 CI 排除零的正结果；
+   - vs `gen30_ember_mech`，12000 局：**50.00%（+0 Elo，CI −5..+5，p=1.000）** → 增益是 Ember
+     对局特有，不是通用变强；
+   - 预设门：neutral（rush 98→96、sniper 93→94、phantom 96→97、guardian 98→98、gen15 100→99、
+     gen16_lava 87→86，全部在噪声内；对比当年四组件堆栈把 phantom 打到 86 而遭拒）；
+   - `tools/verify.js` 全通过：54.83 KiB、4/4 比特一致复现、均速 ~1.2-1.5ms；
+   - 分歧探针确认非惰性（首个分歧 seed 14490002 第 53 回合，移动向量不同）。
+   → 记为 **HELD（已确认的次门槛正结果）**：`bots/t_e_ply3.js`。**未**按门槛提升为 `genNN`。
+
+### 深度与对抗回合（2026-12-17，收尾）
+
+在 `t_e_ply3`（+7 Elo vs Ember 2，已确认）基础上继续挖深度与对抗方向，全部以 Ember 2 为对手。
+每张候选先跑分歧探针（20 局）再上 1200 对筛选；进入噪声带的才上 12000 局确认。
+
+| 候选 | 变动 | 筛选（1200 对） | 确认 / 备注 |
+|---|---|---|---|
+| `t_e_ply3_w15` / `_w10` | 影响权重 0.22 → 0.15 / 0.10 | +19 / +19 | 分歧极稀（turn 48 / 42）→ 近似同一构建，分数为种子噪声 |
+| `t_e_ply3_n1` | 只展开 1 个 ply-2 节点 | +14 | **12000 局：+4 Elo（CI −2..+10，p=0.201）→ 不如 2 节点；筛选的 +14 是种子偏移** |
+| `t_e_ply3_danger` | 仅在 `hasDanger` 时展开 | +8 | 分歧 turn 7，未进一步确认 |
+| `t_e_ply4` / `_n1` | 第 4 层（惩罚项相加） | +16 / +7 | 分歧极稀（turn 110/114）→ 设计缺陷：只能靠"分数更高"取胜，无法阻止坏步 |
+| `t_e_ply4_guard` | 第 4 层惩罚提到 ply-3 同量级（11000/1.6） | **−5（REJECTED）** | 分歧 turn 5（确实生效）→ **更深反而变差** |
+| `t_e_foe_reply` / `_w` | 对抗项：假设对手朝我落点开火（2200 / 900） | **−64 / −69（REJECTED）** | 分歧 turn 0（完全生效）→ 对抗惩罚强烈负面 |
+
+**深度轴的最终结论**：3 层、弱影响（0.22）为最优；影响 0.55 → −7，4 层 → −5，单节点 → +4。
+两侧都已封口，深度方向已挖尽。
+
+**整场收尾的规律（"谨慎必输"）**：所有"更安全"的项都大幅为负 ——
+对抗惩罚 −64/−69、射击选择性（少而准）−39/−53/−54、火弹闪避半径 −21/−22、
+回避自家岩浆带 −17/−18、热窗口拉远 0/−2。
+本对局的胜负货币是**压制**：弹幕越多，对手就越被逼着闪避；把压力换成安全就输掉根本。
+Ember 的火窗口之所以有效，正因为它**激进**，而不是因为它精巧。
+
+**结论**：经典线对 Ember 2 共 49 个候选，只有一个确认的正结果 ——
+`t_e_ply3`（3 层搜索，+7 Elo，CI 1..13，p=0.024，12000 局；预设门 neutral；verify 全通过），
+记为 HELD（次门槛）。进一步的增益需要架构级改动（新 decider）或换赛制（FFA），
+不是在这个 decider 上继续打补丁。
+
+### 元素经济与 FFA 回合（2026-12-17，收尾二）
+
+**元素经济（`baseFor` 机制）**：`mult` 初始 1，对**非岩浆**目标乘 `fireMult 1.42`、对**非冰**目标乘
+`iceMult 1.05`、对**非风暴**目标乘 `lightningMult`，上限 2.25，按
+`rawBase + rawBase*(mult-1)*dmgScale` 结算（`dmgScale` 每 10s ×1.5 递增）；一发子弹携带**所有**有弹药的
+元素。所以对 Ember（硬编码岩浆）我们的火系加成直接归零，可争取的只有冰 + 闪电。
+
+| 候选 | 结果 |
+|---|---|
+| `t_e_alt_for_lava`（原版：仅在开局抓异元素） | **实测完全惰性**：vs gen30 20/20 局零分歧、1881 回合 0 差异 → 此前的 +10 筛选 / +4 确认都是 gen30 自身在不同种子上的噪声 |
+| `t_e_alt_live` / `_s`（修复后：对岩浆对手且手上无异元素时给异元素补给 −260/−420 加成并把 620 上限提到 1000/无限） | 分歧 turn 0（确实生效），**REJECTED −21 / −25** |
+
+结论：**惰性原因**是 `bestAltV < pickV && bestAltV < 620`（异元素补给必须击败通常更近的岩浆格），
+修好能生效后是负的 —— 离开岩浆充能格去捡冰/闪电，损失的位置与层数超过 +5~26% 元素加成。
+
+**FFA（4 人，600 seeds ≈ 2384 局，placement 越低越好，null 2.5）**：
+
+| 构建 | 第一名 | 平均名次 |
+|---|---|---|
+| `t_e_ply3` | **1902（79.8%）** | **1.352** |
+| `t_e_ffa_target`（按有效 HP 选最可杀目标） | 1851 | 1.383 |
+| `t_e_ffa_full`（再加：其他对手开火线也当威胁） | 1854 | 1.384 |
+| `gen30_ember_mech`（早期 250-seed 对照） | 774 | 1.381 |
+| `bot.js`（现任 master） | 718 | 1.474 |
+
+结论：机器人只读 `s.foe`（单一对手），从不读 `s.foes`；但补上多对手目标选择/威胁聚合后 FFA **变差**约
+0.03 名次（~1.9 SE）→ 单对手抽象是承重的，"挑最弱的打" 丢掉的时间比收益多。两者在 1v1 中按构造惰性
+（8/8 零分歧）已验证。
+
+**本轮总计**：53 个候选，唯一确认的正结果是 `t_e_ply3`（+7 Elo vs Ember 2，CI 1..13，p=0.024，
+12000 局；预设门 neutral；FFA 也最优）。实践建议：**提交 ply3**。若还要更大提升，需要架构级改动，
+不是在这个 decider 上继续打补丁。
+
+
+## 2026-12-18 - gen32 promoted: aim-probe refinement (master + finer aim sampling)
+
+Promoted `bots/gen32_nnue4_aim.js` (= `bots/t_e_nnue_aim.js`, md5 `af875c8ace69a0c1af276a07b2649ca8`,
+75.1 KiB) to `bot.js` on the user's explicit instruction. Supersedes `gen31_nnue4_a1400_b800`
+(md5 `bbf7d632...`) as the harness master / comparison reference. The change is the aim probe set:
+extra `testShot` samples at +/-0.006/0.012/0.018/0.024/0.048/0.070 rad around the lead angle.
+
+Evidence - fixed-budget multiblock, pooled over TWO verified-disjoint ranges (map probes: 0 collisions):
+- 25.0M: 4/4 blocks positive | 50.69% (SE 0.36%) | +6 Elo (CI 3..10) | z=3.46 | p=0.0005
+- 28.0M: 4/4 blocks positive | 50.97% (SE 0.26%) | +7 Elo (CI 3..10) | z=3.77 | p=0.0002
+- POOLED 24,000 pairs / 48,000 games: Ptnml [3472, 414, 15806, 366, 3942]; decisive pairs 3942 vs
+  3472 = 53.17% of 7414 resolved; 50.929% (SE 0.182%); z=5.12 pentanomial / z=5.96 block-level
+  (all eight blocks agree); +6.5 Elo
+- verify.js: 75.12 KiB, determinism 4/4 bit-identical, 2.8 ms avg (max 28.9 ms)
+- preset suite (100 games/opponent): 97/89/97/92.5/96/88.5 vs gen31 numbers 96/90/97/93.5/97/93 - a wash
+
+Caveat recorded honestly: +6.5 Elo is BELOW the pre-registered SPRT bar (H1 = +24.4 Elo, mu1 = 0.535).
+Promoted on instruction, on the strength of replication across disjoint ranges + verify + the preset
+wash, not on clearing that bar.
+
+Rejected the same session:
+- `t_e_charge_boost` (own-zone charge bonus 420 -> 900): pooled +2.6 Elo, z=1.83 pentanomial but only
+  z=1.06 block-level; the two ranges read +5 (p=0.021) and +1 (p=0.80) - sub-resolution, not a gain.
+- `t_stack1` (aim + charge + ply-3 graft, three different budgets, every member individually >= 0):
+  ~-2.5 Elo over its first two blocks while its members sum to ~+15 expected. Bundling is not
+  additive even across different budgets; being bisected via `t_m_aim_charge` and `t_m_ply3` (vs gen31).
+
+
+## 2026-12-19 - gen33 promoted: movement search resolution (24 steering directions)
+
+`t_mv_dirs24` (gen32 + the ply-2 steering grid widened from 8 compass directions to 24) passes the
+full protocol and is promoted to `bot.js` as `bots/gen33_mv24.js` (md5 `e515331f9f42df25eac503946550d031`,
+75.53 KiB). Supersedes gen32 (`af875c8a...`). Every number below is measured against gen32.
+
+- Screen: 1024 games, 53.3%. 12k CONFIRM: POOLED 6000 pairs / 12,000 games, Ptnml
+  [1041, 89, 3566, 98, 1206] (WW 1206 vs LL 1041 = 53.7% of decisive pairs), pair score 51.41%
+  (SE 0.40%), +10 Elo (95% CI 15..4), z=3.54, p=0.0004; blocks +10 (z=1.75), +5 (z=0.92), ...
+- verify.js: 75.53 KiB, determinism 4/4 bit-identical, avg 4.7-5.9 ms, max 50.8 ms (600 ms budget).
+- presets: 97.0/93.0/95.0/96.0/100.0/88.0 vs gen32's 97/89/97/92.5/96/88.5 - mixed at 100 games, no drop.
+
+The 8-direction grid is a 45-degree quantisation. 12 and 16 directions measured null (49.0%, 49.1%),
+24 measured +10, while a wider beam (8) stayed null (48.9%). Non-monotonic, so the next step is a
+sweep of the winning region (20/28/40/48), measured against gen33.
+
+MECHANISM NOTE (corrected reasoning): I had argued movement resolution could not pay because the
+tank moves only ~1.5 px per decision (sub-pixel error from 45-degree quantisation). That was WRONG,
+and the measurement says so. The reason is that the EVALUATOR's features are discrete - zone
+membership, wall contact, LOS, item races, the net's thresholded inputs - so a ~1 px position change
+can flip an entire evaluation. Sub-pixel changes matter when the world model is discretised.
+
+Also measured the same session (all vs gen32):
+- `t_mr_steps30` (ply-2 horizon stretched 0.1s -> 0.3s): 27.9%, -16 Elo. Catastrophic: the horizon is
+  integrally calibrated, so "look further ahead" is NOT a lever.
+- `t_beam8` (beam width 6 -> 8): 48.9%. Null.
+- `t_mv_dirs12/16`: 49.0% / 49.1%. Null.
+- `t_aim_fine2` (10 more aim probes on top of gen32's): -1 Elo (49.85%, p=0.67). Aim resolution is
+  SATURATED at gen32's probe set.
+- Aim lead/foe-motion model is INERT: 4 different `predFoe` edits (4 lead iterations, two dodge
+  assumptions, live-velocity blend) produced ZERO decision divergence over 3,373 turns. At the usual
+  ~165px engagement the bullet flight is ~0.4s, under the 0.55s damping cap, and the per-angle score
+  is dominated by travel time and hazard rather than the predicted position.
+- Aim SCORE WEIGHTS are at their optimum: travel-time 255->170/340 (48.4/48.4%), hazard 65->30
+  (49.4%), kill bonus 170->400 (50.3%, and inert), hit-band fringe 7.4->12 (48.8%). All null.
+- The FIRE THRESHOLD is not the binding constraint (threshold edits are inert because the SCORE
+  decides, not the bar) - which retroactively explains why every shoot-more/shoot-less patch in this
+  campaign failed.
+- `t_stack1` (aim + charge + ply-3) = 50.00% on range 1 and 49.72% on range 2 = zero on two ranges,
+  while its members sum to ~+15 expected. Cause: two of its three members act through the MOVEMENT
+  search (the charge bonus is a movement term, the ply-3 graft extends the movement search), so they
+  were never on "different budgets" - it is the recorded same-budget cancellation. Bisect: ply-3
+  graft alone on gen32 = -0 (z=-0.15); aim+charge = +5 (z=1.80, consistent with the aim gain alone).
+
+NEW: JUDY's `bot (2)` vs gen32, 400 games (200 pairs, seed 50M, mirror lava both sides):
+bot2 scored 48.4%, -11 Elo, Ptnml [45, 1, 115, 0, 39] (bot2 won 39 of 84 decisive pairs). bot2 is
+98.1 KiB, ~115.7 ms per decision (max 2195 ms) vs our 6.39 ms (max 257 ms) - its average is inside
+the 600 ms per-turn allowance but its peak breaches the 1800 ms first-turn limit. So its measured
+48.4% likely flatters it in ranked play. It diverges from us at turn 0.
+
+STRATEGIC: we spend ~1% of the 600 ms thinking allowance (6 ms). That head-room is the largest
+untried axis; the movement-grid result above shows search resolution on the MOVEMENT side converts
+into Elo.
+
+NNUE FINDINGS (recorded, next direction): the net is BLIND TO BULLETS. Its 54 inputs are 38 global
+(both tanks' hp/diff/cd/timer/armor/buffs/ults/stacks/ammo/panic/zone masks/foe exhaustion) + 16
+per-candidate position features (distance to the FOE'S PREDICTED position, wall clearance, zone
+membership lava/ice/storm/own, maybe-foe-blob, distance to own zone, nearest item + race, LOS, bank).
+The bot DOES read live balls (s.balls) and prices them only in the hand-coded segDist hazard; a naive
+additive bullet aura was previously REMOVED ("gen24y removal"). The live net (NNUE-4.0) was trained on
+gen30-vs-(gen30/EMBER-II) self-play, i.e. a two-generation-old field that never included JUDY's bot2.
+Queued: (1) data-only retrain on the current field (gen33/gen32 self-play + bot2 + EMBER-II), 20k
+games; (2) threat features - add live-ball (miss distance, time-to-arrival) inputs, encoding velocity
+indirectly. See `NNUE_THREAT_FEATURES.md`.
+
+
+## 2026-12-19 (later) - gen34 promoted: NNUE retrained on the CURRENT field
+
+`t_nnue5` (gen33 + a net trained on current-field data) passes the full protocol and is promoted to
+`bot.js` as `bots/gen34_nnue5.js`. Supersedes gen33. The only change is the NNUE blob (line 52) -
+same arch 54-128-32 relu2 dual, same runtime, no code change.
+
+Pipeline (all verified end to end for the first time):
+- corpus: 20,000 games (mix: 50% gen33 vs JUDY bot2, 30% gen33 self-play, 20% vs EMBER-II, both lane
+  orders) -> 305,608 rows (66.5 MB) = 15.3 rows/game, generated in 16,350 s (4h33). SLOW because half
+  the corpus is against bot2, whose cost has a heavy tail (peaks 2.2-5.2 s/decision).
+- train: 45 epochs, 18 s total. val_acc 68.95% -> 70.94%; int8 quantised 70.95% (loss 0.0001).
+  blob 14.63 KiB. arch [54,128,32,2] act=relu2 dual=True.
+- verify: 75.53 KiB, determinism 4/4 bit-identical, avg ~5-5.8 ms, max 52.6 ms.
+- 12k vs gen33: blocks +5/+3/+12/+4 (ALL positive), POOLED 6000 pairs, Ptnml [1232, 46, 3328, 63, 1331]
+  (WW 1331 vs LL 1232 = 51.9% of decisive pairs), pair score 50.90% (SE 0.42%), +6 Elo (95% CI 12..0),
+  z=2.11, p=0.0346.
+- preset gate: 98.0/95.0/97.0/94.0/98.5/91.0 vs gen33's 97/93/97/96/100/88 - wash, no drop.
+DIAGNOSIS CONFIRMED: the live net had been trained on gen30-vs-(gen30/EMBER-II) self-play, a
+two-generation-old field that never included JUDY's bot2. Retraining on the current field is worth
++6 Elo immediately. Cumulative vs gen32 is ~+16 (gen33 +10, then gen34 +6) but that sum was NOT
+directly measured - always quote the direct comparisons.
+
+BATCH 9 (the ACTION candidate set) - the movement search is now closed on all five axes:
+- `t_cands24` (action grid 16 -> 24): 49.5%. `t_cands32`: 46.7%. `t_cands8` (16 -> 8): 45.9% (much
+  worse, which confirms the direction). `t_hs8` (half-speed cardinals -> add diagonals): 48.6%.
+  `t_prune100k` (ply-2 pruning bar 50000 -> 100000): 49.8%, ZERO decision divergence in 774 turns.
+- So the full-speed action set is optimal at 16 directions (22.5 deg) while the ply-2 EVALUATION grid
+  is optimal at 24 (15 deg): the evaluator needs to be FINER than the action. Asymmetry is intended
+  (the action is executed once, the finer grid predicts the future).
+- Key structural fact discovered: `dirsP2Base` is used ONLY to score ply-1 nodes; the action taken is
+  always a ply-1 candidate from `cands`. So widening the eval grid gave +10 without touching the
+  action resolution - two different levers.
+- NEW DIAGNOSTIC (record it): an inert patch shows a MIRROR-SYMMETRIC pentanomial - almost every pair
+  in the middle bucket (WL/DD) with near-empty LL/WW tails (here [1,0,299,0,0]), i.e. each pair splits
+  one lane each. The decisive tails (LL/WW) carry the signal; a fat middle means the build makes
+  identical decisions. Combine with the divergence probe: zero divergence + mirror pentanomial = a
+  guaranteed no-op, no need to confirm it.
+
+Closed directions (all measured, do not revisit): aim resolution (saturated), aim lead/foe-motion
+(inert), aim score weights (optimal), fire threshold (not binding), movement grid density (24 is the
+peak), movement horizon (0.1 s is sharply optimal, both 0.04 s and 0.3 s are catastrophic), movement
+beam width, ply-2 pruning bar, action set (16 optimal), element/ricochet economics (inert/crashed).
+OPEN: the NNUE threat features (live-ball miss-distance/time-to-arrival inputs; spec in
+NNUE_THREAT_FEATURES.md) - needs the 5-place coordinated change - and, beyond that, the ~1% thinking
+budget head-room.

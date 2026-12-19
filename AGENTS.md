@@ -2,7 +2,7 @@
 
 This repository develops, tests, and packages a standalone JavaScript AI bot for **Ricochet Arena — Terrain Edition** (`vendor/ricochet-arena`, commit `a4f544d`).
 
-Current master: **`bots/gen23_no_center_camp.js`** (released as **`CHALLENGER-I`**; `94.2%` on `verify.js`, `91.3%` combined across 400 games vs Judy's 4 presets: `guardian 97%`, `phantom 93%`, `rush 91%`, `sniper 84%`).
+Current master: **`bots/gen24_no_strafe_no_aura.js`** (CHALLENGER-II line; `94.2%` on `verify.js`, `93.0%` combined across 400 games vs Judy's 4 presets: `guardian 93%`, `phantom 98%`, `rush 91%`, `sniper 90%`; +34 Elo (z=4.85) over `gen23` on 1,800 fixed-budget games). Previous master `bots/gen23_no_center_camp.js` was released as **`CHALLENGER-I`**.
 
 ---
 
@@ -22,7 +22,7 @@ Current master: **`bots/gen23_no_center_camp.js`** (released as **`CHALLENGER-I`
 | Path | Purpose |
 |---|---|
 | `bot.js` | Current master bot (identical to latest `bots/genXX_*.js`). |
-| `bots/` | Full versioned history (`gen1` … `gen23_no_center_camp.js`). |
+| `bots/` | `genNN_*.js` = promoted generations, one per patch that **passed** testing (`gen1` … `gen24_no_strafe_no_aura.js`). Everything else is a candidate/experiment (`t_*.js`, `t_c2_*.js`) and must never be named `genNN` — the name is the claim that it earned promotion. |
 | `releases/` | Frozen releases: `CHALLENGER-I-RAW.js` (source) & `CHALLENGER-I.js` (heavy obfuscated, 0-diff verified). |
 | `PROGRESS.md` | Generation-by-generation SPRT log and progression benchmarks. |
 | `vendor/ricochet-arena/` | Pinned game engine (`a4f544d`, read-only). |
@@ -30,6 +30,10 @@ Current master: **`bots/gen23_no_center_camp.js`** (released as **`CHALLENGER-I`
 | `tools/sprt.js` | Official Stockfish Fishtest `LLR_logistic` pentanomial SPRT runner (multi-worker). |
 | `tools/progression.js` | 600g progression suite vs Judy's 4 presets + older milestones. |
 | `tools/find-losses.js` | Loss telemetry inspector (identifies how/why the bot loses specific seeds). |
+| `tools/autopsy.js` | Loss autopsy: attributes every HP loss to a cause (straight/bank/firebomb/chain/ball-lightning zap/ice shatter/zone DoT/lingering DoT) via the engine `record` hook, plus a 0.5s time series per game. Diagnostic only. |
+| `tools/multiblock.js` | Fixed-budget multi-block paired comparison: N disjoint blocks of maps, per-block scores + pooled CI/z, **no early stopping**. The acceptance test for anything you intend to believe. |
+| `tools/deaths.js` | Death-context autopsy: wall distance and wall count at the death position, ice/pool occupancy, wall pinning (commanded vs actual movement over the last second), last damage elements, foe buffs at our death. |
+| `tools/ffa.js` | 4-seat FFA harness: seat rotation (our bot in each spawn slot), map-paired statistics, and a fixed 25% null. |
 | `tools/obfuscate.js` | Heavy anti-AI obfuscator (`terser --mangle-props` + `javascript-obfuscator` CFF/Base64/numbersToExpressions) with automatic 1,504-turn 0-diff verification. |
 | `tools/record.js` / `tools/render-mp4.js` | Match recorder & headless-Chrome + ffmpeg MP4 video renderer. |
 
@@ -68,6 +72,19 @@ nice -n 10 ~/.local/node-v22.14.0-linux-x64-glibc-217/bin/node tools/sprt.js \
 - **No p-hacking / selective peeking**: Never extend a failing or borderline SPRT selectively. Accept **only** `H1 ACCEPTED` (or `H0` non-regression if explicitly testing a clean speedup/simplification).
 - **Single-idea patches**: Test one clean hypothesis per SPRT so you know what actually gained Elo.
 
+### Step 2c: FFA (4-seat) acceptance
+
+The arena seats 2-4 tanks and the format is knowable on the first frame (`s.foes.length >= 2`).
+FFA work is measured with `tools/ffa.js`, which plays each map 4 times with our bot walking
+through every spawn slot and the opponents permuted, then reports the raw win rate *and* a
+map-paired z (under the null "candidate == opponents" the per-map win fraction is 0.25, so the
+paired test cancels map-to-map variance).
+
+- Calibration command (must give 25.0% and z ~ 0): `node tools/ffa.js bot.js --opps bot.js,bot.js,bot.js --seeds 250 --workers 16`
+- Acceptance: paired z >= 2.5 against 3 copies of the current master, **and** no 1v1 regression
+  (`tools/multiblock.js`). A mastery change that helps FFA can cost 90+ Elo in 1v1, so both
+  formats are gated on every candidate.
+
 ### Step 3: Gatekeeper & Promotion
 Once a patch passes SPRT:
 1. Run `node tools/verify.js bots/genXX_<name>.js` — confirm `< 128 KiB`, `4/4` determinism, fast timing, no crashes.
@@ -82,6 +99,24 @@ Once a patch passes SPRT:
 
 ---
 
+### Step 2b: Acceptance standard (added 2026-12-16, after the measurement audit)
+
+- **Seeds are maps, and map-to-map variance is the same order as the effects.** Always quote
+  the seed range. A pre-registered comparison must be confirmed on a **second, disjoint**
+  range before it is believed.
+- **`sprt.js` early stopping can flip a sign.** The documented `gen22 → gen23` promotion reads
+  +19 Elo (z=3.55) on seeds `700000+` but negative on seeds `1000+`. When a patch is
+  pre-registered for promotion, run `sprt.js` with `--min-pairs 600 --max-pairs 600` (fixed
+  budget, no early stop) and additionally replicate with
+  `tools/multiblock.js <cand> <base> --pairs 900 --blocks 3 --start <fresh> --workers 16`,
+  requiring the sign to hold in every block.
+- Effects in this repo are ≈+10-25 Elo, so 1,200-2,400 games is the working sample size;
+  verdicts on 160-300 games are screening results only, never promotions.
+- **The preset benchmark is a hard gate, not a curiosity.** A four-component bundle measured
+  +20 Elo head-to-head against the master while dropping the 400-game preset benchmark from
+  93.0% to 90.8%: a self-play gain that does not generalise. If `tools/progression.js` drops,
+  reject the patch regardless of the head-to-head number.
+
 ## 5. Already Tested & Rejected under Strict SPRT (Do Not Repeat)
 
 Avoid re-testing these unless you have a fundamentally different mechanism:
@@ -91,6 +126,36 @@ Avoid re-testing these unless you have a fundamentally different mechanism:
 - **Mastery / Ult / Macro**: `ultFire` precharging, instant Storm Ult firing, Dijkstra Turn-1 mastery pick, `ultStorm` killMode push, `foe.ultReady` fear, `foe` CC punish, `dmgScale` escalation scaling, low-HP execute mode, item hazard penalty, 5s-cycle `stagingCenter` camping (removing it gained `+27 Elo`).
 
 ---
+
+- **Terrain-Edition movement policy (all ≤0 within noise, 2026-12-16 gen24 sprint)**: own-terrain
+  "shelter" bonus for fighting from your own element (`-59 Elo`), stalemate close-in to 120px
+  (`-12`), pressing when ahead on HP race (`-13`), breaking off when behind (`-17`), HP-race
+  override of the buff-count retreat (`-20`), LOS press to 130px (`-26`), close-quarter distance
+  params 128/86/185 (`-17`), ball-lightning target discrimination (`-22`), hostile-zone cost
+  scaled by carried debuff stacks (`-20`), wall-margin penalty removal (`-53`), close-range
+  penalty removal (`-17`), Classic cover bonuses removal (`+1`), anti-stuck penalty removal
+  (`+6`), Classic power+prism kill mode removal (`-16`), cornered-target aim bonus (`-2`),
+  removal of the stale-tick fire relaxation (`-4`), stale term in the strafe flip (`+3`).
+- **Do not "engage more" by shrinking the preferred distance.** Measured hit rate is 50-64%
+  under 100px but only 6% at 300px, yet every attempt to force close range lost Elo: the
+  long-range standoff is an equilibrium in which both sides miss, and the game is decided by
+  territory DoT and ult economy instead.
+
+- **Mastery in 1v1 (2026-12-16)**: forced `storm` −92 Elo and forced `ice` −114 Elo against lava
+  (1800 games each). Lava's burn stacking and its 4x-rate fire ult dominate. Storm looks strong
+  against the preset trio only because the trio's own storm preset then cannot touch us — in a
+  head-to-head FFA against 3x the master it is a wash (25.6%).
+- **Fire-ult timing**: holding the ult for a closer/better cast cost 16 Elo — uptime beats
+  quality. Conversely the ult is up in ~55% of our deaths, i.e. the opponent out-ulted us.
+- **FFA behaviour**: survival-first, opportunist, crossfire-avoidance and format-adaptive mastery
+  were all neutral against 3x the master. The preset trio is too weak an FFA yardstick; use
+  3x the master with the 25% null.
+- **Self-play can be gamed**: a four-component stack measured +20 Elo head-to-head and *regressed*
+  on the preset benchmark (93.0% → 90.8%). Always run `tools/progression.js`; a preset drop
+  rejects the patch regardless of the head-to-head number.
+- **Stuck/corner and terrain-trap hypotheses**: anti-pinning (a ply-1 "your commanded move did
+  not move you" penalty), storm-lock escape urgency and larger storm penalties were all neutral.
+  Only the zone-growth band paid (see the sprint table).
 
 ## 6. Promising Directions to Explore Next
 

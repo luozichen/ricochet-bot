@@ -43,17 +43,24 @@ def main():
     ap.add_argument("--threads", type=int, default=16)
     ap.add_argument("--h1", type=int, default=48)
     ap.add_argument("--h2", type=int, default=24)
+    ap.add_argument("--dim", type=int, default=32)
+    ap.add_argument("--drop", default="")
     args = ap.parse_args()
 
     torch.set_num_threads(args.threads)
     torch.manual_seed(20261216)
     np.random.seed(20261216)
 
-    raw = np.fromfile(args.data, dtype=np.float32).reshape(-1, 34)
+    raw = np.fromfile(args.data, dtype=np.float32).reshape(-1, args.dim + 2)
     game_ids = raw[:, 0].astype(np.int64)
     y = raw[:, 1]
     X = raw[:, 2:]
-    print("Loaded %d rows from %s (win_rate=%.4f)" % (len(raw), args.data, float(np.mean(y))))
+    if args.drop:
+        drop_set = set(int(s) for s in args.drop.split(",") if s.strip())
+        keep = [i for i in range(X.shape[1]) if i not in drop_set]
+        X = X[:, keep].copy()
+    in_dim = X.shape[1]
+    print("Loaded %d rows (%d feats) from %s (win_rate=%.4f)" % (len(raw), in_dim, args.data, float(np.mean(y))))
 
     # Split by game_id (90% train, 10% val) so zero same-game leakage!
     val_mask = (game_ids % 10) == 0
@@ -61,7 +68,7 @@ def main():
     X_va, y_va = torch.from_numpy(X[val_mask]), torch.from_numpy(y[val_mask])
     print("Train rows: %d | Val rows: %d" % (len(X_tr), len(X_va)))
 
-    model = ValueNet(32, args.h1, args.h2)
+    model = ValueNet(in_dim, args.h1, args.h2)
     opt = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs)
     loss_fn = nn.BCEWithLogitsLoss()
@@ -125,7 +132,7 @@ def main():
         q_bce, best_val, q_acc * 100.0, len(b64), len(b64) / 1024.0))
 
     out_obj = {
-        "arch": [32, args.h1, args.h2, 1],
+        "arch": [in_dim, args.h1, args.h2, 1],
         "scales": scales,
         "b64": b64,
         "val_bce_fp32": round(best_val, 5),
