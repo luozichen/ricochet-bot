@@ -1,27 +1,33 @@
 # KIN RECOGNITION — friendly-fire avoidance between Zichen tanks
 
-Built on gen34 (`bots/gen34_nnue5.js`). Three builds:
+Built on gen34 (`bots/gen34_nnue5.js`). Three builds, one per mode:
 
-| file | what it is | load it for |
+| file | mode | behaviour |
 |---|---|---|
-| `bots/kin_on.js` | the real feature | playing: it only *does* something when another Zichen tank is in the match |
-| `bots/kin_forced.js` | demo build: suppresses kin even when no non-kin is present | the fastest visual check — two copies in a 1v1 will visibly ignore each other |
-| `bots/kin_off.js` | identical code with `KIN_ON = false` | the A/B control (behaviourally plain gen34) |
+| `bots/kin_auto.js` | **automatic** | kin suppression is active only while at least one NON-Zichen opponent is still visible; once only kin remain the mode turns itself off and our tanks fight each other normally |
+| `bots/kin_on.js` | **kin on** | suppression is unconditional — our tanks never deliberately target each other, whatever else is on the map |
+| `bots/kin_off.js` | **kin off** | feature disabled; behaviourally plain gen34 |
+
+So: for normal play, `kin_auto` is the sensible one (it ends the match properly once the foreign
+tanks are dead). `kin_on` is the always-friendly variant. `kin_off` is the control and the honest
+A/B baseline.
 
 ## The switch
-At the top of the config block, immediately after `}/*END_PARAMS*/;` in each file:
+At the top of the config block, immediately after `}/*END_PARAMS*/;`:
 
 ```js
 const KIN_ON = true;                            // master switch
+const KIN_FORCE = 0;                            // 1 = suppress kin unconditionally (the kin_on build;
+                                                //     0 = the kin_auto build, needs a non-kin present)
 const KIN_AMP = 0.05;                           // rad: size of the emitted rotation
 const KIN_SYM = 2;                              // decisions per code symbol
 const KIN_CODE = [1, 1, -1, 1, -1, -1, 1, -1];  // zero-mean code (sum = 0)
 const KIN_W = 32;                               // history window per foe, in decisions
 const KIN_THRESH = 0.30;                        // matched-filter score treated as "kin"
-const KIN_FORCE = 0;                            // 1 = ignore the non-kin condition (demo only)
 ```
 
 `KIN_ON = false` gives plain gen34 behaviour exactly: no emission, no detection, no target pick.
+`KIN_FORCE = 1` makes it unconditional (that is the only difference between `kin_on` and `kin_auto`).
 
 ## How it works
 - **Channel.** Every tank with the feature rotates its chosen movement vector by `±KIN_AMP` on a
@@ -32,19 +38,18 @@ const KIN_FORCE = 0;                            // 1 = ignore the non-kin condit
   distance, each with a stable `id`), record the *signed* transverse component of its direction
   change ("sin of its turn"), multiply by the known code symbol for that decision, and accumulate in a
   32-decision sliding window. Normalise by the winsorised magnitude sum, keep a decaying confidence.
-- **Rule.** `kinMode` is true only while (≥1 foe looks like kin) **and** (≥1 foe does not). When true,
-  the working target becomes the nearest **non-kin**, so kin are never deliberately targeted. When only
-  kin remain, the mode turns itself off and they fight each other normally — this is automatic, no
-  extra flag, and it is what stops two of our tanks standing off in a plain duel.
-- **Strays.** Accidental hits still happen. Live bullets are still dodged (the bot prices `s.balls`
-  regardless), so a kin's stray shot is avoided, just not predicted.
+- **Rule.** The mode requires (≥1 foe looks like kin) AND — in `kin_auto` only — (≥1 foe does not).
+  When active, the working target becomes the nearest **non-kin**, so kin are never deliberately
+  targeted. Live bullets are still dodged (the bot prices `s.balls` regardless), so a kin's stray shot
+  is avoided, just not predicted.
+- **Strays.** Accidental hits always remain possible.
 
 ## Caveats worth knowing
 - Detection needs a few seconds of observation; ~3-5 s of game time before a kin is recognised.
 - The hazard model prices the *chosen* target's next shot, so a kin's *predicted* shot is not priced —
   only its live bullets.
-- The wobble is balanced (equal ± over each code word) so net displacement stays ~zero, but it does
-  perturb each individual action slightly; the size of that play cost has not been measured yet.
+- The wobble is balanced (equal ± over each code word) so net displacement stays ~zero, but it perturbs
+  each individual action slightly; the size of that play cost has not been measured yet.
 - Retaliation is deliberately absent: a kin that shoots you is still never targeted. Making that
   conditional is a one-line change if wanted.
 

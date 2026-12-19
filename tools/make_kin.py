@@ -40,7 +40,7 @@ CONFIG = PARAMS_ANCHOR + """
   const KIN_CODE = [1, 1, -1, 1, -1, -1, 1, -1];  // zero-mean code (sum = 0)
   const KIN_W = 32;                               // history window per foe, in decisions
   const KIN_THRESH = 0.30;                        // matched-filter score treated as "kin"
-  const KIN_FORCE = 0;                            // 1 = ignore the non-kin condition (test build only)"""
+  const KIN_FORCE = 0;                            // 1 = suppress kin UNCONDITIONALLY (the kin_on build; 0 = the kin_auto build, which needs a non-kin present)"""
 
 LOGIC = """  // ==== kin detection (per foe id) + the conditional mode + the non-kin target pick ====
   let kinMode = false, kinAlt = null;
@@ -104,6 +104,13 @@ def build(name, force):
     return True
 
 
-ok = build("kin_on", 0)
-ok2 = build("kin_forced", 1)
+ok = build("kin_auto", 0)      # the AUTOMATIC build: suppression only while a non-kin is present
+ok2 = build("kin_on", 1)       # unconditional suppression
+p = os.path.join(ROOT, "bots/kin_auto.js")
+if os.path.exists(p):
+    s2 = io.open(p, encoding="utf-8").read()
+    assert s2.count("const KIN_ON = true;") == 1
+    io.open(os.path.join(ROOT, "bots/kin_off.js"), "w", encoding="utf-8", newline="").write(
+        s2.replace("const KIN_ON = true;", "const KIN_ON = false;"))
+    print("wrote bots/kin_off.js     (KIN_ON=false, derived from kin_auto)")
 print("builds ok:", ok, ok2)

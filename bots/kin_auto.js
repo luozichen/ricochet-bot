@@ -60,7 +60,7 @@ function decide(s, m) {
   const KIN_CODE = [1, 1, -1, 1, -1, -1, 1, -1];  // zero-mean code (sum = 0)
   const KIN_W = 32;                               // history window per foe, in decisions
   const KIN_THRESH = 0.30;                        // matched-filter score treated as "kin"
-  const KIN_FORCE = 1;                            // 1 = ignore the non-kin condition (test build only)
+  const KIN_FORCE = 0;                            // 1 = suppress kin UNCONDITIONALLY (the kin_on build; 0 = the kin_auto build, which needs a non-kin present)
 
 
   if (!m.nn) {
