@@ -56,12 +56,16 @@ LOGIC = """  // ==== kin detection (per foe id) + the conditional mode + the non
       let st = m.kin[f.id];
       if (!st) st = m.kin[f.id] = { vx: 0, vy: 0, prods: [], abss: [], sum: 0, abssum: 0, conf: 0 };
       const sp1 = Math.hypot(st.vx, st.vy), sp2 = Math.hypot(f.vx || 0, f.vy || 0);
-      if (sp1 > 20 && sp2 > 20) {
-        const turn = ((st.vx * (f.vy || 0)) - (st.vy * (f.vx || 0))) / (sp1 * sp2); // signed sin(turn)
-        const pr = (turn / KIN_AMP) * KIN_CODE[ci];
-        const ab = Math.min(Math.abs(turn) / KIN_AMP, 1.0);                          // winsorised
+      if (sp2 > 20) {
+        // signal: the foe's SPEED deviation from its own slow-moving mean (the mean absorbs both the
+        // foe's own throttle level and our small mean shift). Template = the code itself.
+        const ema = (st.ema === undefined) ? sp2 : st.ema;
+        const dev = (sp2 - ema) / (0.5 * KIN_AMP * 150);
+        const pr = Math.max(-1.5, Math.min(1.5, dev)) * KIN_CODE[ci];
+        const ab = Math.min(Math.abs(dev), 1.5);                                     // winsorised
         st.prods.push(pr); st.abss.push(ab); st.sum += pr; st.abssum += ab;
         while (st.prods.length > KIN_W) { st.sum -= st.prods.shift(); st.abssum -= st.abss.shift(); }
+        st.ema = st.ema === undefined ? sp2 : st.ema * 0.98 + 0.02 * sp2;            // ~50-decision TC
       }
       st.vx = f.vx || 0; st.vy = f.vy || 0;
       const sc = (st.abssum > 1e-6) ? (st.sum / st.abssum) : 0;
@@ -78,13 +82,14 @@ FOE_NEW = """  const foeRaw = foeVisible ? s.foe : m.ghost;
   const foe = (kinMode && kinAlt) ? kinAlt : foeRaw;"""
 
 EMIT = """  if (KIN_ON && Math.hypot(bestDx, bestDy) > 0.01) {
-    // emit the kin signature: rotate the movement vector by +/- KIN_AMP on the shared code
+    // emit the kin signature on the SPEED channel (the direction channel is far too noisy: a foe's
+    // own steering dwarfs a small rotation). The engine clamps |v| <= 1 so only an downward swing is
+    // available; the code is zero-mean so the mean speed shift is KIN_AMP/2, and displacement stays
+    // balanced. KIN_AMP is the fractional speed swing (0.05 = 5%).
     const estp = Math.floor(s.t * 10);
     const eidx = (((Math.floor(estp / KIN_SYM)) % KIN_CODE.length) + KIN_CODE.length) % KIN_CODE.length;
-    const eph = KIN_AMP * KIN_CODE[eidx];
-    const eca = Math.cos(eph), esa = Math.sin(eph);
-    const enx = bestDx * eca - bestDy * esa, eny = bestDx * esa + bestDy * eca;
-    bestDx = enx; bestDy = eny;
+    const eScale = 1 - (KIN_AMP / 2) * (1 - KIN_CODE[eidx]);
+    bestDx *= eScale; bestDy *= eScale;
   }
 """
 
@@ -104,13 +109,13 @@ def build(name, force):
     return True
 
 
-ok = build("kin_auto", 0)      # the AUTOMATIC build: suppression only while a non-kin is present
-ok2 = build("kin_on", 1)       # unconditional suppression
-p = os.path.join(ROOT, "bots/kin_auto.js")
+ok = build("kin_move_auto", 0)  # MOVEMENT channel, AUTOMATIC mode (needs a non-kin present)
+ok2 = build("kin_move_on", 1)   # MOVEMENT channel, unconditional suppression
+p = os.path.join(ROOT, "bots/kin_move_auto.js")
 if os.path.exists(p):
     s2 = io.open(p, encoding="utf-8").read()
     assert s2.count("const KIN_ON = true;") == 1
     io.open(os.path.join(ROOT, "bots/kin_off.js"), "w", encoding="utf-8", newline="").write(
         s2.replace("const KIN_ON = true;", "const KIN_ON = false;"))
-    print("wrote bots/kin_off.js     (KIN_ON=false, derived from kin_auto)")
+    print("wrote bots/kin_off.js          (KIN_ON=false, derived from kin_move_auto)")
 print("builds ok:", ok, ok2)

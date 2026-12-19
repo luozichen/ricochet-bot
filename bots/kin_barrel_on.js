@@ -47,20 +47,18 @@ function decide(s, m) {
     "killModeItemScale": 0.22
   }/*END_PARAMS*/;
 
-  // ============== KIN RECOGNITION (Zichen tanks) - TOGGLE HERE ==============
-  // Our own tanks emit a covert, clock-synchronised movement signature: the chosen movement vector
-  // is rotated by +/- KIN_AMP on a zero-mean code keyed to the game clock, so every Zichen tank
-  // emits the identical pattern with no handshake. A tank that observes the pattern on a foe treats
-  // it as kin and - while at least one NON-kin foe is present - never picks it as the target.
-  // Once only kin remain the mode switches itself off and they fight each other normally.
-  // KIN_ON = false restores plain gen34 behaviour exactly (no emission, no detection, no target pick).
+  // ============== KIN RECOGNITION (Zichen tanks) - BARREL CHANNEL - TOGGLE HERE ==============
+  // Our own tanks wiggle their BARREL ANGLE by +/-KIN_AMP on a zero-mean code keyed to the game
+  // clock, but ONLY on decisions where they are not firing - so our aim is never degraded. A tank
+  // that observes the pattern on a foe's barrel treats it as kin and, while at least one NON-kin
+  // foe is visible, never picks it as its target. KIN_ON = false restores plain gen34 behaviour.
   const KIN_ON = true;                            // master switch
-  const KIN_AMP = 0.05;                           // rad: size of the emitted rotation
+  const KIN_AMP = 0.06;                           // radians: size of the barrel wiggle
   const KIN_SYM = 2;                              // decisions per code symbol
   const KIN_CODE = [1, 1, -1, 1, -1, -1, 1, -1];  // zero-mean code (sum = 0)
   const KIN_W = 32;                               // history window per foe, in decisions
   const KIN_THRESH = 0.30;                        // matched-filter score treated as "kin"
-  const KIN_FORCE = 0;                            // 1 = suppress kin UNCONDITIONALLY (the kin_on build; 0 = the kin_auto build, which needs a non-kin present)
+  const KIN_FORCE = 1;                            // 1 = suppress kin unconditionally (kin_on build)
 
 
   if (!m.nn) {
@@ -673,7 +671,7 @@ function decide(s, m) {
   m.prevItems = items;
   m.prevPicks = me.picks;
 
-  // ==== kin detection (per foe id) + the conditional mode + the non-kin target pick ====
+  // ==== kin detection from the foe BARREL ANGLE (per foe id) + mode + non-kin target pick ====
   let kinMode = false, kinAlt = null;
   if (KIN_ON) {
     if (!m.kin) m.kin = {};
@@ -685,20 +683,21 @@ function decide(s, m) {
       const f = foesL[fi];
       if (!f || f.id === undefined) continue;
       let st = m.kin[f.id];
-      if (!st) st = m.kin[f.id] = { vx: 0, vy: 0, prods: [], abss: [], sum: 0, abssum: 0, conf: 0 };
-      const sp1 = Math.hypot(st.vx, st.vy), sp2 = Math.hypot(f.vx || 0, f.vy || 0);
-      if (sp1 > 20 && sp2 > 20) {
-        const turn = ((st.vx * (f.vy || 0)) - (st.vy * (f.vx || 0))) / (sp1 * sp2); // signed sin(turn)
-        const pr = (turn / KIN_AMP) * KIN_CODE[ci];
-        const ab = Math.min(Math.abs(turn) / KIN_AMP, 1.0);                          // winsorised
+      if (!st) st = m.kin[f.id] = { ema: undefined, prods: [], abss: [], sum: 0, abssum: 0, conf: 0 };
+      if (!(f.panic > 0)) {                       // panic scrambles the barrel: no signal then
+        const a = f.angle || 0;
+        const d = (st.ema === undefined) ? 0 : Math.atan2(Math.sin(a - st.ema), Math.cos(a - st.ema));
+        const dev = d / KIN_AMP;
+        const pr = Math.max(-1.5, Math.min(1.5, dev)) * KIN_CODE[ci];
+        const ab = Math.min(Math.abs(dev), 1.5);                                     // winsorised
         st.prods.push(pr); st.abss.push(ab); st.sum += pr; st.abssum += ab;
         while (st.prods.length > KIN_W) { st.sum -= st.prods.shift(); st.abssum -= st.abss.shift(); }
+        st.ema = (st.ema === undefined) ? a : st.ema + 0.02 * d;                     // ~50-decision TC
       }
-      st.vx = f.vx || 0; st.vy = f.vy || 0;
       const sc = (st.abssum > 1e-6) ? (st.sum / st.abssum) : 0;
       st.conf = Math.max(sc, st.conf * 0.90);
       if (st.conf >= KIN_THRESH) anyKin = true; else anyNonKin = true;
-      if (st.conf < KIN_THRESH && !kinAlt) kinAlt = f;   // distance-sorted: nearest non-kin wins
+      if (st.conf < KIN_THRESH && !kinAlt) kinAlt = f;
     }
     kinMode = anyKin && (anyNonKin || KIN_FORCE === 1);
   }
@@ -1618,19 +1617,17 @@ function decide(s, m) {
     if (fire) m.shotParity++;
   }
 
-  if (KIN_ON && Math.hypot(bestDx, bestDy) > 0.01) {
-    // emit the kin signature: rotate the movement vector by +/- KIN_AMP on the shared code
+  let outAng = Number.isFinite(bestAng) ? bestAng : 0;
+  if (KIN_ON && !fire) {
+    // barrel signature: only on non-firing decisions, so the shot angle stays clean
     const estp = Math.floor(s.t * 10);
     const eidx = (((Math.floor(estp / KIN_SYM)) % KIN_CODE.length) + KIN_CODE.length) % KIN_CODE.length;
-    const eph = KIN_AMP * KIN_CODE[eidx];
-    const eca = Math.cos(eph), esa = Math.sin(eph);
-    const enx = bestDx * eca - bestDy * esa, eny = bestDx * esa + bestDy * eca;
-    bestDx = enx; bestDy = eny;
+    outAng += KIN_AMP * KIN_CODE[eidx];
   }
   return {
     dx: Number.isFinite(bestDx) ? bestDx : 0,
     dy: Number.isFinite(bestDy) ? bestDy : 0,
-    angle: Number.isFinite(bestAng) ? bestAng : 0,
+    angle: outAng,
     fire: !!fire,
     mastery: myMastery,
     ult: !!ult,

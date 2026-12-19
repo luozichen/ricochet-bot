@@ -2,15 +2,31 @@
 
 Built on gen34 (`bots/gen34_nnue5.js`). Three builds, one per mode:
 
-| file | mode | behaviour |
+| file | channel | mode |
 |---|---|---|
-| `bots/kin_auto.js` | **automatic** | kin suppression is active only while at least one NON-Zichen opponent is still visible; once only kin remain the mode turns itself off and our tanks fight each other normally |
-| `bots/kin_on.js` | **kin on** | suppression is unconditional — our tanks never deliberately target each other, whatever else is on the map |
-| `bots/kin_off.js` | **kin off** | feature disabled; behaviourally plain gen34 |
+| `bots/kin_barrel_auto.js` | barrel angle | **automatic** — suppression active only while a non-Zichen opponent is visible; turns itself off once only kin remain, so our tanks fight each other normally at the end |
+| `bots/kin_barrel_on.js` | barrel angle | **always on** — our tanks never deliberately target each other, whatever else is on the map |
+| `bots/kin_move_auto.js` | movement | **automatic** (same rule) |
+| `bots/kin_move_on.js` | movement | **always on** |
+| `bots/kin_off.js` | — | feature disabled; behaviourally plain gen34 |
 
-So: for normal play, `kin_auto` is the sensible one (it ends the match properly once the foreign
-tanks are dead). `kin_on` is the always-friendly variant. `kin_off` is the control and the honest
-A/B baseline.
+**Two channels, same protocol.**
+- **barrel** (`kin_barrel_*`): wiggles the *barrel angle* (`s.angle`) by ±KIN_AMP on the shared code,
+  but only on decisions where the bot is not firing — so our own shots always use the clean angle and
+  our aim is never degraded. The engine exposes the barrel to opponents (`o.angle = a.angle`;
+  movement and orientation are independent), and bots *hold* their barrel when not aiming, so this is
+  the low-noise channel. Panic frames scramble it and are skipped.
+- **movement** (`kin_move_*`): modulates the movement magnitude on the same code. Costs nothing
+  measurable offline, but rides on a noisier signal.
+
+**For a quick visual check:** load `kin_barrel_on.js` into two slots of a 1v1. They should stop
+shooting each other and the match should end in a short no-damage stalemate. For normal play,
+`kin_barrel_auto.js` is the sensible one.
+
+**STATUS (honest, as built):** the movement-channel detector failed to fire in two offline duel tests,
+so the movement builds are unproven; the barrel builds have not been tested at all yet. If nothing
+happens visually, the knobs are `KIN_AMP`, `KIN_SYM`, `KIN_W`, `KIN_THRESH`, and I can instrument the
+detector to dump its per-frame score.
 
 ## The switch
 At the top of the config block, immediately after `}/*END_PARAMS*/;`:

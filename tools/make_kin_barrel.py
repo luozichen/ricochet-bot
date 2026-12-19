@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+# KIN RECOGNITION, BARREL CHANNEL variant - built on the gen34 master.
+#
+# Channel: instead of perturbing the MOVEMENT, this perturbs the BARREL ANGLE (s.angle), which the
+# engine exposes to other players as `angle` on every snapshot (`o.angle = a.angle`; movement and
+# orientation are independent per the README) and which no other movement quantity leaks into.
+# Emitted ONLY on decisions where fire is false, so our own shots always use the clean bestAng:
+# zero aim cost, while ~85% of decisions still carry the signature.
+# Detector: per foe id, wrap-aware deviation of its barrel angle from its own slow-moving mean,
+# winsorised, correlated against the same shared zero-mean code (template = the code itself, since
+# the angle level carries the modulation, not its difference).
+import io, os, sys
+
+ROOT = "."
+src = io.open(os.path.join(ROOT, "bot.js"), encoding="utf-8").read()
+
+PARAMS_ANCHOR = "  }/*END_PARAMS*/;"
+FOE_ANCHOR = "  const foe = foeVisible ? s.foe : m.ghost;"
+RET_ANCHOR = "  return {\n    dx: Number.isFinite(bestDx) ? bestDx : 0,"
+
+CONFIG = PARAMS_ANCHOR + """
+
+  // ============== KIN RECOGNITION (Zichen tanks) - BARREL CHANNEL - TOGGLE HERE ==============
+  // Our own tanks wiggle their BARREL ANGLE by +/-KIN_AMP on a zero-mean code keyed to the game
+  // clock, but ONLY on decisions where they are not firing - so our aim is never degraded. A tank
+  // that observes the pattern on a foe's barrel treats it as kin and, while at least one NON-kin
+  // foe is visible, never picks it as its target. KIN_ON = false restores plain gen34 behaviour.
+  const KIN_ON = true;                            // master switch
+  const KIN_AMP = 0.06;                           // radians: size of the barrel wiggle
+  const KIN_SYM = 2;                              // decisions per code symbol
+  const KIN_CODE = [1, 1, -1, 1, -1, -1, 1, -1];  // zero-mean code (sum = 0)
+  const KIN_W = 32;                               // history window per foe, in decisions
+  const KIN_THRESH = 0.30;                        // matched-filter score treated as "kin"
+  const KIN_FORCE = 0;                            // 1 = suppress kin unconditionally (kin_on build)"""
+
+LOGIC = """  // ==== kin detection from the foe BARREL ANGLE (per foe id) + mode + non-kin target pick ====
+  let kinMode = false, kinAlt = null;
+  if (KIN_ON) {
+    if (!m.kin) m.kin = {};
+    const foesL = (s.foes && s.foes.length) ? s.foes : (s.foe ? [s.foe] : []);
+    const stp = Math.floor(s.t * 10);
+    const ci = (((Math.floor((stp - 1) / KIN_SYM)) % KIN_CODE.length) + KIN_CODE.length) % KIN_CODE.length;
+    let anyKin = false, anyNonKin = false;
+    for (let fi = 0; fi < foesL.length; fi++) {
+      const f = foesL[fi];
+      if (!f || f.id === undefined) continue;
+      let st = m.kin[f.id];
+      if (!st) st = m.kin[f.id] = { ema: undefined, prods: [], abss: [], sum: 0, abssum: 0, conf: 0 };
+      if (!(f.panic > 0)) {                       // panic scrambles the barrel: no signal then
+        const a = f.angle || 0;
+        const d = (st.ema === undefined) ? 0 : Math.atan2(Math.sin(a - st.ema), Math.cos(a - st.ema));
+        const dev = d / KIN_AMP;
+        const pr = Math.max(-1.5, Math.min(1.5, dev)) * KIN_CODE[ci];
+        const ab = Math.min(Math.abs(dev), 1.5);                                     // winsorised
+        st.prods.push(pr); st.abss.push(ab); st.sum += pr; st.abssum += ab;
+        while (st.prods.length > KIN_W) { st.sum -= st.prods.shift(); st.abssum -= st.abss.shift(); }
+        st.ema = (st.ema === undefined) ? a : st.ema + 0.02 * d;                     // ~50-decision TC
+      }
+      const sc = (st.abssum > 1e-6) ? (st.sum / st.abssum) : 0;
+      st.conf = Math.max(sc, st.conf * 0.90);
+      if (st.conf >= KIN_THRESH) anyKin = true; else anyNonKin = true;
+      if (st.conf < KIN_THRESH && !kinAlt) kinAlt = f;
+    }
+    kinMode = anyKin && (anyNonKin || KIN_FORCE === 1);
+  }
+
+"""
+
+FOE_NEW = """  const foeRaw = foeVisible ? s.foe : m.ghost;
+  const foe = (kinMode && kinAlt) ? kinAlt : foeRaw;"""
+
+EMIT = """  let outAng = Number.isFinite(bestAng) ? bestAng : 0;
+  if (KIN_ON && !fire) {
+    // barrel signature: only on non-firing decisions, so the shot angle stays clean
+    const estp = Math.floor(s.t * 10);
+    const eidx = (((Math.floor(estp / KIN_SYM)) % KIN_CODE.length) + KIN_CODE.length) % KIN_CODE.length;
+    outAng += KIN_AMP * KIN_CODE[eidx];
+  }
+  return {
+    dx: Number.isFinite(bestDx) ? bestDx : 0,"""
+
+RET_REPLACE = """  return {
+    dx: Number.isFinite(bestDx) ? bestDx : 0,"""
+ANGLE_OLD = "    angle: Number.isFinite(bestAng) ? bestAng : 0,"
+
+
+def build(name, force):
+    s = src
+    if s.count(PARAMS_ANCHOR) != 1 or s.count(FOE_ANCHOR) != 1 or s.count(RET_ANCHOR) != 1:
+        print("FAIL %s: anchors %d/%d/%d" % (name, s.count(PARAMS_ANCHOR), s.count(FOE_ANCHOR), s.count(RET_ANCHOR)))
+        return False
+    s = s.replace(RET_ANCHOR, EMIT, 1)                     # insert the emission, then the clean return
+    s = s.replace(ANGLE_OLD, "    angle: outAng,", 1)      # the returned angle is the possibly-wiggled one
+    s = s.replace(PARAMS_ANCHOR, CONFIG.replace("const KIN_FORCE = 0;", "const KIN_FORCE = %d;" % force), 1)
+    s = s.replace(FOE_ANCHOR, LOGIC + FOE_NEW, 1)
+    io.open(os.path.join(ROOT, "bots", name + ".js"), "w", encoding="utf-8", newline="").write(s)
+    print("wrote bots/%-22s %6d bytes | KIN_FORCE=%d | s.foes uses: %d"
+          % (name + ".js", len(s.encode()), force, s.count("s.foes")))
+    return True
+
+
+ok = build("kin_barrel_auto", 0)       # BARREL channel, AUTOMATIC mode (needs a non-kin present)
+ok2 = build("kin_barrel_on", 1)        # BARREL channel, unconditional suppression
+print("builds ok:", ok, ok2)

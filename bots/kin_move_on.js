@@ -687,12 +687,16 @@ function decide(s, m) {
       let st = m.kin[f.id];
       if (!st) st = m.kin[f.id] = { vx: 0, vy: 0, prods: [], abss: [], sum: 0, abssum: 0, conf: 0 };
       const sp1 = Math.hypot(st.vx, st.vy), sp2 = Math.hypot(f.vx || 0, f.vy || 0);
-      if (sp1 > 20 && sp2 > 20) {
-        const turn = ((st.vx * (f.vy || 0)) - (st.vy * (f.vx || 0))) / (sp1 * sp2); // signed sin(turn)
-        const pr = (turn / KIN_AMP) * KIN_CODE[ci];
-        const ab = Math.min(Math.abs(turn) / KIN_AMP, 1.0);                          // winsorised
+      if (sp2 > 20) {
+        // signal: the foe's SPEED deviation from its own slow-moving mean (the mean absorbs both the
+        // foe's own throttle level and our small mean shift). Template = the code itself.
+        const ema = (st.ema === undefined) ? sp2 : st.ema;
+        const dev = (sp2 - ema) / (0.5 * KIN_AMP * 150);
+        const pr = Math.max(-1.5, Math.min(1.5, dev)) * KIN_CODE[ci];
+        const ab = Math.min(Math.abs(dev), 1.5);                                     // winsorised
         st.prods.push(pr); st.abss.push(ab); st.sum += pr; st.abssum += ab;
         while (st.prods.length > KIN_W) { st.sum -= st.prods.shift(); st.abssum -= st.abss.shift(); }
+        st.ema = st.ema === undefined ? sp2 : st.ema * 0.98 + 0.02 * sp2;            // ~50-decision TC
       }
       st.vx = f.vx || 0; st.vy = f.vy || 0;
       const sc = (st.abssum > 1e-6) ? (st.sum / st.abssum) : 0;
@@ -1619,13 +1623,14 @@ function decide(s, m) {
   }
 
   if (KIN_ON && Math.hypot(bestDx, bestDy) > 0.01) {
-    // emit the kin signature: rotate the movement vector by +/- KIN_AMP on the shared code
+    // emit the kin signature on the SPEED channel (the direction channel is far too noisy: a foe's
+    // own steering dwarfs a small rotation). The engine clamps |v| <= 1 so only an downward swing is
+    // available; the code is zero-mean so the mean speed shift is KIN_AMP/2, and displacement stays
+    // balanced. KIN_AMP is the fractional speed swing (0.05 = 5%).
     const estp = Math.floor(s.t * 10);
     const eidx = (((Math.floor(estp / KIN_SYM)) % KIN_CODE.length) + KIN_CODE.length) % KIN_CODE.length;
-    const eph = KIN_AMP * KIN_CODE[eidx];
-    const eca = Math.cos(eph), esa = Math.sin(eph);
-    const enx = bestDx * eca - bestDy * esa, eny = bestDx * esa + bestDy * eca;
-    bestDx = enx; bestDy = eny;
+    const eScale = 1 - (KIN_AMP / 2) * (1 - KIN_CODE[eidx]);
+    bestDx *= eScale; bestDy *= eScale;
   }
   return {
     dx: Number.isFinite(bestDx) ? bestDx : 0,
