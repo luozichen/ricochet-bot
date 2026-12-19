@@ -31,6 +31,8 @@ CONFIG = PARAMS_ANCHOR + """
   const KIN_CODE = [1, 1, -1, 1, -1, -1, 1, -1];  // zero-mean code (sum = 0)
   const KIN_W = 32;                               // history window per foe, in decisions
   const KIN_THRESH = 0.30;                        // matched-filter score treated as "kin"
+  const KIN_HELLO = 1.5;                          // seconds of opening handshake
+  const KIN_SPIN_MIN = 8.0;                       // rad of barrel travel in that window => kin
   const KIN_FORCE = 0;                            // 1 = suppress kin unconditionally (kin_on build)"""
 
 LOGIC = """  // ==== kin detection from the foe BARREL ANGLE (per foe id) + mode + non-kin target pick ====
@@ -58,12 +60,20 @@ LOGIC = """  // ==== kin detection from the foe BARREL ANGLE (per foe id) + mode
         const ab = Math.abs(q);
         st.prods.push(pr); st.abss.push(ab); st.sum += pr; st.abssum += ab;
         while (st.prods.length > KIN_W) { st.sum -= st.prods.shift(); st.abssum -= st.abss.shift(); }
+        if (s.t <= KIN_HELLO) st.travel = (st.travel || 0) + turn;   // opening-handshake signature
       }
       st.prevA = f.angle || 0;
       const sc = (st.abssum > 1e-6) ? (st.sum / st.abssum) : 0;
-      st.conf = Math.max(sc, st.conf * 0.90);
-      if (st.conf >= KIN_THRESH) anyKin = true; else anyNonKin = true;
-      if (st.conf < KIN_THRESH && !kinAlt) kinAlt = f;
+      // LATCHING STATE: latch kin on the first firm evidence - the opening handshake (two barrel
+      // revolutions in the first KIN_HELLO seconds) or a firm correlation - and clear it only on
+      // firm NEGATIVE evidence, i.e. its barrel is anti-correlated with our code over the window.
+      // Firing gaps can no longer break the friendship, and a fluke cannot stick.
+      if (!st.hello && st.travel !== undefined && s.t <= KIN_HELLO + 0.4 &&
+          Math.abs(st.travel) >= KIN_SPIN_MIN) st.hello = st.travel > 0 ? 1 : -1;
+      if (st.hello || sc >= KIN_THRESH) st.kin = 1;
+      else if (sc <= -KIN_THRESH) st.kin = 0;
+      if (st.kin) anyKin = true; else anyNonKin = true;
+      if (!st.kin && !kinAlt) kinAlt = f;
     }
     kinMode = anyKin && (anyNonKin || KIN_FORCE === 1);
   }
@@ -76,10 +86,15 @@ FOE_NEW = """  const foeRaw = foeVisible ? s.foe : m.ghost;
 EMIT = """  if (KIN_ON && kinMode && !kinAlt) fire = false;   // only kin are visible: never deliberately fire
   let outAng = Number.isFinite(bestAng) ? bestAng : 0;
   if (KIN_ON && !fire) {
-    // barrel signature: only on non-firing decisions, so the shot angle stays clean
-    const estp = Math.floor(s.t * 10);
-    const eidx = (((Math.floor(estp / KIN_SYM)) % KIN_CODE.length) + KIN_CODE.length) % KIN_CODE.length;
-    outAng += KIN_AMP * KIN_CODE[eidx];
+    if (s.t <= KIN_HELLO) {
+      // opening handshake: announce by spinning the barrel through two full revolutions
+      outAng = 4 * Math.PI * (s.t / KIN_HELLO);
+    } else {
+      // ongoing signature: small coded wiggle (only on non-firing decisions, so shots stay clean)
+      const estp = Math.floor(s.t * 10);
+      const eidx = (((Math.floor(estp / KIN_SYM)) % KIN_CODE.length) + KIN_CODE.length) % KIN_CODE.length;
+      outAng += KIN_AMP * KIN_CODE[eidx];
+    }
   }
   return {
     dx: Number.isFinite(bestDx) ? bestDx : 0,"""

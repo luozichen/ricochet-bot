@@ -37,7 +37,30 @@ Two rule details worth knowing:
   swamps it (this was the original bug: the deviation sat at −1.4 rad every frame, saturating the
   filter into sign noise). The frame-to-frame *turn* is the correct signal.
 
-## The switch
+## Identification in practice: opening handshake + latching state
+
+In the first `KIN_HELLO` (1.5 s) seconds every Zichen tank sweeps its barrel through **two full
+revolutions** (≈0.84 rad per decision, 4π total) on its non-firing frames. That is the primary
+identification: a detector merely checks whether a foe's barrel *travel* exceeded `KIN_SPIN_MIN`
+(8 rad) inside that window — decisive, and a foreign bot's wandering aim will not do it. The handshake
+is keyed to the *shared* game clock, so in an FFA all our tanks announce in the same window and
+recognise each other at t≈1.5 s, simultaneously.
+
+After the handshake the coded ±0.06 rad wiggle maintains the identity, and the kin state **latches**:
+`st.kin` is set on the first firm evidence (handshake or correlation ≥ `KIN_THRESH`) and cleared only
+on firm *negative* evidence (correlation ≤ `-KIN_THRESH`, i.e. the foe's barrel actively
+anti-correlated with our code). Firing gaps can no longer break the friendship, and a fluke cannot stick.
+
+**Verified (2026-12-19):** in a mirror duel both tanks go silent — `hits=[0/0, 0/0]` in every game
+sampled, with draws at the no-damage stalemate — whereas the pre-handshake build left exactly one
+side shooting (`hits=[10/10, 0/0]`).
+
+Known refinement: the hello frames inflate the correlation's denominator (a ramp's turn is constant,
+so those frames score `pr≈0` while `ab` sits at the cap), dragging the *ongoing* correlation from
+~0.84 toward ~0.3. Harmless because the latch already holds the identity, but worth skipping those
+frames in the filter.
+
+
 At the top of the config block, immediately after `}/*END_PARAMS*/;`:
 
 ```js
