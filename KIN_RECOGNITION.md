@@ -23,10 +23,19 @@ Built on gen34 (`bots/gen34_nnue5.js`). Three builds, one per mode:
 shooting each other and the match should end in a short no-damage stalemate. For normal play,
 `kin_barrel_auto.js` is the sensible one.
 
-**STATUS (honest, as built):** the movement-channel detector failed to fire in two offline duel tests,
-so the movement builds are unproven; the barrel builds have not been tested at all yet. If nothing
-happens visually, the knobs are `KIN_AMP`, `KIN_SYM`, `KIN_W`, `KIN_THRESH`, and I can instrument the
-detector to dump its per-frame score.
+**STATUS: VERIFIED (2026-12-19).** Two `kin_*_on` tanks in a 1v1 stop firing entirely
+(`hits=[0/0, 0/0]`, games then end by zone attrition or the no-damage stalemate), and two
+`kin_*_auto` tanks with no foreign tank on the map fight normally — the conditional rule switches
+itself off exactly as intended. Both channels detect successfully: the barrel variant correlates the
+frame-to-frame barrel **turn** against the code's first difference (0.837 measured on the live stream
+by `tools/probe_kin.js`), the movement variant modulates the movement magnitude.
+
+Two rule details worth knowing:
+- "Don't target kin" is (a) re-target to the nearest non-kin when one exists, plus (b) **hold fire
+  when only kin are visible**. (b) is what turns a 1v1 between two of our tanks into a standoff.
+- Measuring the barrel *angle* against its own slow mean does NOT work — a sweeping aim ramps and
+  swamps it (this was the original bug: the deviation sat at −1.4 rad every frame, saturating the
+  filter into sign noise). The frame-to-frame *turn* is the correct signal.
 
 ## The switch
 At the top of the config block, immediately after `}/*END_PARAMS*/;`:

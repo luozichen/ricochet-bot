@@ -678,22 +678,26 @@ function decide(s, m) {
     const foesL = (s.foes && s.foes.length) ? s.foes : (s.foe ? [s.foe] : []);
     const stp = Math.floor(s.t * 10);
     const ci = (((Math.floor((stp - 1) / KIN_SYM)) % KIN_CODE.length) + KIN_CODE.length) % KIN_CODE.length;
+    const ci2 = (((Math.floor((stp - 2) / KIN_SYM)) % KIN_CODE.length) + KIN_CODE.length) % KIN_CODE.length;
     let anyKin = false, anyNonKin = false;
     for (let fi = 0; fi < foesL.length; fi++) {
       const f = foesL[fi];
       if (!f || f.id === undefined) continue;
       let st = m.kin[f.id];
-      if (!st) st = m.kin[f.id] = { ema: undefined, prods: [], abss: [], sum: 0, abssum: 0, conf: 0 };
-      if (!(f.panic > 0)) {                       // panic scrambles the barrel: no signal then
+      if (!st) st = m.kin[f.id] = { prevA: undefined, prods: [], abss: [], sum: 0, abssum: 0, conf: 0 };
+      if (!(f.panic > 0) && st.prevA !== undefined) {
+        // The emission wiggles the barrel DIRECTION by AMP*CODE[i]; what a frame-to-frame TURN shows
+        // is the CHANGE in that rotation, so the template is the code's first difference. (Measuring
+        // the angle against a slow-mean does NOT work: a sweeping aim ramps and swamps it.)
         const a = f.angle || 0;
-        const d = (st.ema === undefined) ? 0 : Math.atan2(Math.sin(a - st.ema), Math.cos(a - st.ema));
-        const dev = d / KIN_AMP;
-        const pr = Math.max(-1.5, Math.min(1.5, dev)) * KIN_CODE[ci];
-        const ab = Math.min(Math.abs(dev), 1.5);                                     // winsorised
+        const turn = Math.atan2(Math.sin(a - st.prevA), Math.cos(a - st.prevA));
+        const q = Math.max(-3, Math.min(3, turn / KIN_AMP));            // winsorised: the signal is +/-2
+        const pr = q * (KIN_CODE[ci] - KIN_CODE[ci2]);
+        const ab = Math.abs(q);
         st.prods.push(pr); st.abss.push(ab); st.sum += pr; st.abssum += ab;
         while (st.prods.length > KIN_W) { st.sum -= st.prods.shift(); st.abssum -= st.abss.shift(); }
-        st.ema = (st.ema === undefined) ? a : st.ema + 0.02 * d;                     // ~50-decision TC
       }
+      st.prevA = f.angle || 0;
       const sc = (st.abssum > 1e-6) ? (st.sum / st.abssum) : 0;
       st.conf = Math.max(sc, st.conf * 0.90);
       if (st.conf >= KIN_THRESH) anyKin = true; else anyNonKin = true;
@@ -1617,6 +1621,7 @@ function decide(s, m) {
     if (fire) m.shotParity++;
   }
 
+  if (KIN_ON && kinMode && !kinAlt) fire = false;   // only kin are visible: never deliberately fire
   let outAng = Number.isFinite(bestAng) ? bestAng : 0;
   if (KIN_ON && !fire) {
     // barrel signature: only on non-firing decisions, so the shot angle stays clean

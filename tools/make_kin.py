@@ -81,7 +81,8 @@ LOGIC = """  // ==== kin detection (per foe id) + the conditional mode + the non
 FOE_NEW = """  const foeRaw = foeVisible ? s.foe : m.ghost;
   const foe = (kinMode && kinAlt) ? kinAlt : foeRaw;"""
 
-EMIT = """  if (KIN_ON && Math.hypot(bestDx, bestDy) > 0.01) {
+EMIT = """  if (KIN_ON && kinMode && !kinAlt) fire = false;   // only kin are visible: never deliberately fire
+  if (KIN_ON && Math.hypot(bestDx, bestDy) > 0.01) {
     // emit the kin signature on the SPEED channel (the direction channel is far too noisy: a foe's
     // own steering dwarfs a small rotation). The engine clamps |v| <= 1 so only an downward swing is
     // available; the code is zero-mean so the mean speed shift is KIN_AMP/2, and displacement stays

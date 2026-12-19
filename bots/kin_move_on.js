@@ -1622,6 +1622,7 @@ function decide(s, m) {
     if (fire) m.shotParity++;
   }
 
+  if (KIN_ON && kinMode && !kinAlt) fire = false;   // only kin are visible: never deliberately fire
   if (KIN_ON && Math.hypot(bestDx, bestDy) > 0.01) {
     // emit the kin signature on the SPEED channel (the direction channel is far too noisy: a foe's
     // own steering dwarfs a small rotation). The engine clamps |v| <= 1 so only an downward swing is
