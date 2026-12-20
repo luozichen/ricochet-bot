@@ -1,8 +1,7 @@
-// Gen16 Terrain Edition — 2-Ply Beam Search + 8-Way Dijkstra + Moving Half-Lead vHaz + Multi-Hyp Aim + Mastery/Ult
 function decide(s, m) {
   "use strict";
 
-  const P = /*PARAMS*/{
+  const P = {
     "masteryMode": "lava",
     "itemPower": 210,
     "itemShield": 185,
@@ -45,16 +44,14 @@ function decide(s, m) {
     "cloakFireThresh": 580,
     "minShotDist": 50,
     "killModeItemScale": 0.22
-  }/*END_PARAMS*/;
+  };
 
-  // ============== KIN RECOGNITION (Silent Angle Tag + Exact Team Logic) ==============
-  const KIN_ON = true;        // master switch (false = plain gen34)
-  const KIN_FORCE = 0;        // 0 = auto (team up iff enemy alive); 1 = always team up
-  const KIN_SCALE = 81920000; // 5000 * 16384 -> exact IEEE-754 float64 round-trip, <=0.0002 rad
+  const KIN_ON = true;
+  const KIN_FORCE = 0;
+  const KIN_SCALE = 81920000;
   const kinTag = (tk, id) =>
     ((Math.imul((tk + 1) ^ 0x45d9f3b, 0x27d4eb2d) +
       Math.imul((id + 1) ^ 0x165667b1, 0x1b873593)) ^ 0x5a1c3e7) & 0x3fff;
-
 
   if (!m.nn) {
     const b64 = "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";
@@ -109,14 +106,12 @@ function decide(s, m) {
   const floor = Math.floor;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-  // === One-time Map & 8-Way Navigation Grid Setup ===
   if (!m.init) {
     m.init = 1;
     m.tick = 0;
     m.stale = 0;
     m.lastHpSum = 400;
 
-    // Pick Mastery on Turn 1
     let chosen = P.masteryMode;
     if (chosen === "adaptive_ls") {
       let dLava = 1e9, dStorm = 1e9;
@@ -259,7 +254,6 @@ function decide(s, m) {
   const GW = m.GW, GH = m.GH, CS = m.CS, GN = m.GN;
   const dIdx = [1, -1, GW, -GW, GW + 1, -GW - 1, GW - 1, -GW + 1];
 
-  // === Exact Live Polygon Zone Detection (handles expanding & overlapping zones!) ===
   function pointInPoly(x, y, poly) {
     let inside = false;
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -292,7 +286,6 @@ function decide(s, m) {
     return false;
   }
 
-  // Lazy 100% bit-identical 16px cell cache (only evaluates ~25 cells touched near tank per turn!)
   const ZG_W = m.ZG_W, ZG_H = m.ZG_H, zDefIn = m.zDefIn, zMaybe = m.zMaybe, zTick = m.zTick;
   const curZTick = m.tick;
 
@@ -342,7 +335,6 @@ function decide(s, m) {
     zMaybe[idx] = maybe;
   }
 
-  // Returns bitmask: 1=lava, 2=ice, 4=storm (100% exact, O(1) after first touch per cell!)
   function zoneMaskAt(x, y) {
     let gx = x >> 4;
     let gy = y >> 4;
@@ -379,7 +371,6 @@ function decide(s, m) {
     return false;
   }
 
-  // Periodically refresh dynamic Dijkstra zone costs as zones expand (every 2.0s)
   if (m.tick === 1 || m.tick - m.lastZoneRefresh >= 20) {
     m.lastZoneRefresh = m.tick;
     const zCost = m.zCost, ok = m.ok, px = m.px, py = m.py;
@@ -390,7 +381,6 @@ function decide(s, m) {
     m.lastMeCell = -1; m.lastFoeCell = -1; m.lastItCell = -1;
   }
 
-  // === Fast Exact Physics Primitives ===
   function contact(x, y, r) {
     const lim = r + 4;
     let bestD = lim;
@@ -548,7 +538,6 @@ function decide(s, m) {
     return out;
   }
 
-
   function hasBankShot(px, py, fx, fy) {
     const bOff = 4.5, wOff = 8.5, maxD = 450;
     const chkV = (lx, y0, y1) => {
@@ -621,7 +610,6 @@ function decide(s, m) {
     return [sqrt(ex * ex + ey * ey), u0 + t];
   }
 
-  // === Kin Recognition, Cloak-vs-Death Tracking & Target Selection ===
   let kinMode = false;
   let rawFoe = s.foe;
   const kinVis = [];
@@ -634,7 +622,6 @@ function decide(s, m) {
     const foesL = (s.foes && s.foes.length) ? s.foes : (s.foe ? [s.foe] : []);
     const curVis = {};
 
-    // 1. Update all currently visible foes and verify silent angle tag
     for (let fi = 0; fi < foesL.length; fi++) {
       const f = foesL[fi];
       if (!f || f.id === undefined) continue;
@@ -654,7 +641,6 @@ function decide(s, m) {
       }
     }
 
-    // 2. Detect vanished cloak items not picked up by me
     const vanishedCloaks = [];
     const meGotCloak = (me.cloak || 0) > (km.prevMyCloak || 0) + 0.2;
     if (!meGotCloak && m.prevItems && m.prevItems.length) {
@@ -673,7 +659,6 @@ function decide(s, m) {
     }
     km.prevMyCloak = me.cloak || 0;
 
-    // 3. Classify foes that disappeared since last tick: cloaked vs dead
     const cloakMaxDur = (s.rules && s.rules.buffMax && s.rules.cloakScale)
       ? s.rules.buffMax * s.rules.cloakScale + 0.25
       : 6.0;
@@ -713,7 +698,6 @@ function decide(s, m) {
     }
     km.prevVis = curVis;
 
-    // 4. Separate visible kin vs enemies and pick nearest non-kin target
     const isKinSt = (st) => st && (st.kin || (tk <= 2 && st.hits >= 1));
     let anyKinAlive = false;
     let anyEnemyAlive = false;
@@ -730,12 +714,12 @@ function decide(s, m) {
       if (!f || f.id === undefined) continue;
       const st = km.map[f.id];
       if (isKinSt(st)) kinVis.push(f);
-      else if (!nearestEnemy) nearestEnemy = f; // s.foes is already sorted by distance
+      else if (!nearestEnemy) nearestEnemy = f;
     }
 
     kinMode = anyKinAlive && (anyEnemyAlive || KIN_FORCE === 1);
     if (kinMode) {
-      rawFoe = nearestEnemy; // null if all living enemies are currently cloaked
+      rawFoe = nearestEnemy;
     }
     if (rawFoe && rawFoe.id !== km.lastTargetId) {
       km.lastTargetId = rawFoe.id;
@@ -745,7 +729,6 @@ function decide(s, m) {
     }
   }
 
-  // === Cloak Tracking & Foe State Estimation ===
   const foeVisible = !!rawFoe;
   if (foeVisible) {
     const prevVx = m.fvx, prevVy = m.fvy;
@@ -799,7 +782,6 @@ function decide(s, m) {
     m.stale++;
   }
 
-  // === 8-Way Dijkstra Navigation (Mastery-Immune!) ===
   function nearestCell(x, y) {
     const gx = clamp(floor(x / CS), 0, GW - 1);
     const gy = clamp(floor(y / CS), 0, GH - 1);
@@ -923,7 +905,6 @@ function decide(s, m) {
     runDijkstra(foeCell, m.foeDistBuf, foe.mastery || null);
   }
 
-  // === MODE 1: Macro Target Selection (Item Race vs Own-Zone Farm vs Combat) ===
   const dFoe = hypot(me.x - foe.x, me.y - foe.y);
   const losNow = foeVisible && hasLOS(me.x, me.y, foe.x, foe.y);
   const killMode = foeVisible && (me.ultFire > 1.0 || (me.power > 0.6 && me.prism > 0.6));
@@ -1042,7 +1023,6 @@ function decide(s, m) {
   const myBuffCount = (me.shield > 0.5 ? 1 : 0) + (me.power > 0.5 ? 1 : 0) + (me.prism > 0.5 ? 1 : 0) + (me.ultFire > 0.5 ? 2 : 0) + (me.ultStorm > 0.5 ? 1.5 : 0) + (me.iceArmorHp > 0 ? 1 : 0) + (me.haste > 0.5 ? 0.6 : 0) + (me.vamp > 0.5 ? 0.6 : 0) + (me.ricochet > 0.5 ? 0.5 : 0);
   const foeBuffCount = (foe.shield > 0.5 ? 1 : 0) + (foe.power > 0.5 ? 1 : 0) + (foe.prism > 0.5 ? 1 : 0) + (foe.ultFire > 0.5 ? 2 : 0) + (foe.ultStorm > 0.5 ? 1.5 : 0) + (foe.iceArmorHp > 0 ? 1 : 0) + (foe.haste > 0.5 ? 0.6 : 0) + (foe.vamp > 0.5 ? 0.6 : 0) + (foe.ricochet > 0.5 ? 0.5 : 0);
 
-  // === Trace Active Enemy Bullets (exact speed, radius, maxBounces) ===
   const haz = [];
   let nearSeg1 = null, nearT1 = 1e9;
   let nearSeg2 = null, nearT2 = 1e9;
@@ -1069,7 +1049,6 @@ function decide(s, m) {
     }
   }
 
-  // Enemy Ball Lightnings (if not Storm mastery!)
   const enemyBLs = [];
   if (myMastery !== "storm") {
     for (let i = 0; i < bls.length; i++) {
@@ -1077,7 +1056,6 @@ function decide(s, m) {
     }
   }
 
-  // Predictive Moving Half-Lead vHaz (adjusted for foe's actual bullet speed!)
   const vHaz = [];
   if (foeVisible && !foe.locked && foe.cd <= 0.18 && dFoe > 55 && dFoe < 500 && losNow) {
     const t0 = max(0, foe.cd);
@@ -1095,7 +1073,6 @@ function decide(s, m) {
     }
   }
 
-  // === Movement Rollout (2-Ply Beam Search with 2.5x Speedup when haz.length===0!) ===
   const cands = [[0, 0]];
   for (let k = 0; k < 16; k++) {
     const a = (k * TAU) / 16;
@@ -1118,7 +1095,6 @@ function decide(s, m) {
   const toGoalAng = atan2(navTargetY - me.y, navTargetX - me.x);
   cands.push([cos(toGoalAng), sin(toGoalAng)]);
 
-  // === MODE 2: Combat & Puddle-Escape Modes ===
   const foePanicking = foeVisible && (foe.panic || 0) > 0.3;
   const foeNearShatter = foeVisible && (foe.iceArmorHp || 0) > 0 && (foe.iceArmorHp || 0) <= 38;
   const weAdv = foePanicking || me.ultFire > 0.5 || myBuffCount >= 2 || myBuffCount > foeBuffCount + 0.4;
@@ -1223,7 +1199,6 @@ function decide(s, m) {
   let bestSc = -1e15;
   let bestDx = 0, bestDy = 0;
 
-  // NNUE-4.0 (54->128->32->[win, dHp3s] ReLU^2, trained on gen30/EMBER-II meta!)
   const nn = m.nn;
   {
     const cl0 = (v0, hi) => clamp((v0 || 0) / hi, 0, 1);
@@ -1430,7 +1405,7 @@ function decide(s, m) {
       const hitR = 17.2 + sg[7];
       const r1 = segDist(sg, me.x, me.y, v1x, v1y, 0, 0.1);
       if (r1[0] < hitR) sc1 -= (P.dodgeUrgent - r1[1] * 50000) * cautious;
-      // gen24y removal: Classic soft "threat aura" around incoming bullets.
+
     }
 
     sc1 += zonePen(p1[0], p1[1], me.cd, hasDanger) + blPen(p1[0], p1[1], 0.1);
@@ -1462,7 +1437,7 @@ function decide(s, m) {
       if (foeAdv) {
         if (!los1) sc1 += foeUltDanger ? 165 : 75;
         sc1 += min(d1f, foeUltDanger ? 450 : 380) * (foeUltDanger ? 0.75 : 0.58);
-        // gen24y removal: Classic strafe disengage vector.
+
       } else if (!los1) {
         sc1 -= queryNav(targetDistArr, p1[0], p1[1], foe.x, foe.y) * P.navWeight;
         if (me.cd > 0.28 && !foe.locked && foe.cd <= 0.2) sc1 += P.coverOnCdBonus;
@@ -1504,7 +1479,6 @@ function decide(s, m) {
   m.ldx = bestDx;
   m.ldy = bestDy;
 
-  // === MODE 3: Elemental Ult Activation ===
   function selectUlt() {
     if (!me.ultReady) return false;
     if (myMastery === "lava") {
@@ -1520,7 +1494,6 @@ function decide(s, m) {
   }
   const ult = selectUlt();
 
-  // === MODE 4: Aiming & Firing ===
   let bestAng = foeVisible ? atan2(foe.y - me.y, foe.x - me.x) : (me.angle || 0);
   let fire = false;
 
@@ -1640,8 +1613,7 @@ function decide(s, m) {
     testShot(aLead);
     testShot(aLead + 0.035);
     testShot(aLead - 0.035);
-    // AIM (confirmed +10 over the classical base): the fixed +/-0.035 rad probes are coarse
-    // against a smooth score, so sample finer around the lead.
+
     testShot(aLead + 0.006);
     testShot(aLead - 0.006);
     testShot(aLead + 0.012);
@@ -1720,11 +1692,9 @@ function decide(s, m) {
       if (me.ultReady && !ult && (me.ultStacks || 0) < 6) fire = false;
     }
 
-    // mixup disabled
     if (fire) m.shotParity++;
   }
 
-  // Tick-0 FFA guard: wait 1 tick (0.1s) for tags before firing in multi-tank games
   if (KIN_ON && s.t < 0.05 && s.foes && s.foes.length >= 2) fire = false;
   let outAng = Number.isFinite(bestAng) ? bestAng : 0;
   if (KIN_ON) {
