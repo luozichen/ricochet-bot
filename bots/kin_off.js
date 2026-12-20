@@ -47,20 +47,13 @@ function decide(s, m) {
     "killModeItemScale": 0.22
   }/*END_PARAMS*/;
 
-  // ============== KIN RECOGNITION (Zichen tanks) - TOGGLE HERE ==============
-  // Our own tanks emit a covert, clock-synchronised movement signature: the chosen movement vector
-  // is rotated by +/- KIN_AMP on a zero-mean code keyed to the game clock, so every Zichen tank
-  // emits the identical pattern with no handshake. A tank that observes the pattern on a foe treats
-  // it as kin and - while at least one NON-kin foe is present - never picks it as the target.
-  // Once only kin remain the mode switches itself off and they fight each other normally.
-  // KIN_ON = false restores plain gen34 behaviour exactly (no emission, no detection, no target pick).
-  const KIN_ON = false;                            // master switch
-  const KIN_AMP = 0.05;                           // rad: size of the emitted rotation
-  const KIN_SYM = 2;                              // decisions per code symbol
-  const KIN_CODE = [1, 1, -1, 1, -1, -1, 1, -1];  // zero-mean code (sum = 0)
-  const KIN_W = 32;                               // history window per foe, in decisions
-  const KIN_THRESH = 0.30;                        // matched-filter score treated as "kin"
-  const KIN_FORCE = 0;                            // 1 = suppress kin UNCONDITIONALLY (the kin_on build; 0 = the kin_auto build, which needs a non-kin present)
+  // ============== KIN RECOGNITION (Silent Angle Tag + Exact Team Logic) ==============
+  const KIN_ON = false;        // master switch (false = plain gen34)
+  const KIN_FORCE = 0;        // 0 = auto (team up iff enemy alive); 1 = always team up
+  const KIN_SCALE = 81920000; // 5000 * 16384 -> exact IEEE-754 float64 round-trip, <=0.0002 rad
+  const kinTag = (tk, id) =>
+    ((Math.imul((tk + 1) ^ 0x45d9f3b, 0x27d4eb2d) +
+      Math.imul((id + 1) ^ 0x165667b1, 0x1b873593)) ^ 0x5a1c3e7) & 0x3fff;
 
 
   if (!m.nn) {
@@ -628,20 +621,144 @@ function decide(s, m) {
     return [sqrt(ex * ex + ey * ey), u0 + t];
   }
 
+  // === Kin Recognition, Cloak-vs-Death Tracking & Target Selection ===
+  let kinMode = false;
+  let rawFoe = s.foe;
+  const kinVis = [];
+  if (KIN_ON) {
+    if (!m.kin) {
+      m.kin = { map: {}, prevVis: {}, prevMyCloak: 0, lastTargetId: -1 };
+    }
+    const km = m.kin;
+    const tk = Math.round(s.t * 10);
+    const foesL = (s.foes && s.foes.length) ? s.foes : (s.foe ? [s.foe] : []);
+    const curVis = {};
+
+    // 1. Update all currently visible foes and verify silent angle tag
+    for (let fi = 0; fi < foesL.length; fi++) {
+      const f = foesL[fi];
+      if (!f || f.id === undefined) continue;
+      curVis[f.id] = f;
+      let st = km.map[f.id];
+      if (!st) st = km.map[f.id] = { hits: 0, kin: false, dead: false, cloakedUntil: 0, x: f.x, y: f.y };
+      st.dead = false;
+      st.cloakedUntil = 0;
+      st.x = f.x;
+      st.y = f.y;
+      if (tk >= 1 && !(f.panic > 0) && Number.isFinite(f.angle)) {
+        const code = Math.round(f.angle * KIN_SCALE) & 0x3fff;
+        if (code === kinTag(tk - 1, f.id)) {
+          st.hits++;
+          if (st.hits >= 2) st.kin = true;
+        }
+      }
+    }
+
+    // 2. Detect vanished cloak items not picked up by me
+    const vanishedCloaks = [];
+    const meGotCloak = (me.cloak || 0) > (km.prevMyCloak || 0) + 0.2;
+    if (!meGotCloak && m.prevItems && m.prevItems.length) {
+      for (let i = 0; i < m.prevItems.length; i++) {
+        const pi = m.prevItems[i];
+        if (pi.type !== "cloak" || (pi.ttl || 0) <= 0.15) continue;
+        let stillThere = false;
+        for (let j = 0; j < items.length; j++) {
+          if (items[j].type === "cloak" && items[j].x === pi.x && items[j].y === pi.y) {
+            stillThere = true;
+            break;
+          }
+        }
+        if (!stillThere) vanishedCloaks.push(pi);
+      }
+    }
+    km.prevMyCloak = me.cloak || 0;
+
+    // 3. Classify foes that disappeared since last tick: cloaked vs dead
+    const cloakMaxDur = (s.rules && s.rules.buffMax && s.rules.cloakScale)
+      ? s.rules.buffMax * s.rules.cloakScale + 0.25
+      : 6.0;
+    for (const idStr in km.prevVis) {
+      if (curVis[idStr]) continue;
+      const st = km.map[idStr];
+      if (!st) continue;
+      let pickedCloak = false;
+      for (let c = 0; c < vanishedCloaks.length; c++) {
+        if (hypot(st.x - vanishedCloaks[c].x, st.y - vanishedCloaks[c].y) < 75) {
+          pickedCloak = true;
+          break;
+        }
+      }
+      if (pickedCloak) {
+        st.cloakedUntil = s.t + cloakMaxDur;
+        st.dead = false;
+      } else {
+        st.dead = true;
+        st.cloakedUntil = 0;
+      }
+    }
+    if (vanishedCloaks.length > 0) {
+      for (const idStr in km.map) {
+        const st = km.map[idStr];
+        if (!curVis[idStr] && !st.dead && st.cloakedUntil > s.t) {
+          st.cloakedUntil = s.t + cloakMaxDur;
+        }
+      }
+    }
+    for (const idStr in km.map) {
+      const st = km.map[idStr];
+      if (!curVis[idStr] && !st.dead && st.cloakedUntil > 0 && s.t >= st.cloakedUntil) {
+        st.dead = true;
+        st.cloakedUntil = 0;
+      }
+    }
+    km.prevVis = curVis;
+
+    // 4. Separate visible kin vs enemies and pick nearest non-kin target
+    const isKinSt = (st) => st && (st.kin || (tk <= 2 && st.hits >= 1));
+    let anyKinAlive = false;
+    let anyEnemyAlive = false;
+    let nearestEnemy = null;
+    for (const idStr in km.map) {
+      const st = km.map[idStr];
+      const alive = !!curVis[idStr] || (!st.dead && st.cloakedUntil > s.t);
+      if (!alive) continue;
+      if (isKinSt(st)) anyKinAlive = true;
+      else anyEnemyAlive = true;
+    }
+    for (let fi = 0; fi < foesL.length; fi++) {
+      const f = foesL[fi];
+      if (!f || f.id === undefined) continue;
+      const st = km.map[f.id];
+      if (isKinSt(st)) kinVis.push(f);
+      else if (!nearestEnemy) nearestEnemy = f; // s.foes is already sorted by distance
+    }
+
+    kinMode = anyKinAlive && (anyEnemyAlive || KIN_FORCE === 1);
+    if (kinMode) {
+      rawFoe = nearestEnemy; // null if all living enemies are currently cloaked
+    }
+    if (rawFoe && rawFoe.id !== km.lastTargetId) {
+      km.lastTargetId = rawFoe.id;
+      m.fvx = rawFoe.vx || 0;
+      m.fvy = rawFoe.vy || 0;
+      m.foeTurn = 0;
+    }
+  }
+
   // === Cloak Tracking & Foe State Estimation ===
-  const foeVisible = !!s.foe;
+  const foeVisible = !!rawFoe;
   if (foeVisible) {
     const prevVx = m.fvx, prevVy = m.fvy;
-    m.fvx = 0.5 * m.fvx + 0.5 * s.foe.vx;
-    m.fvy = 0.5 * m.fvy + 0.5 * s.foe.vy;
-    const sp1 = hypot(prevVx, prevVy), sp2 = hypot(s.foe.vx || 0, s.foe.vy || 0);
+    m.fvx = 0.5 * m.fvx + 0.5 * rawFoe.vx;
+    m.fvy = 0.5 * m.fvy + 0.5 * rawFoe.vy;
+    const sp1 = hypot(prevVx, prevVy), sp2 = hypot(rawFoe.vx || 0, rawFoe.vy || 0);
     if (sp1 > 20 && sp2 > 20) {
-      const dot = clamp((prevVx * (s.foe.vx || 0) + prevVy * (s.foe.vy || 0)) / (sp1 * sp2), -1, 1);
+      const dot = clamp((prevVx * (rawFoe.vx || 0) + prevVy * (rawFoe.vy || 0)) / (sp1 * sp2), -1, 1);
       m.foeTurn = 0.65 * m.foeTurn + 0.35 * (1 - dot) * 0.5;
     } else {
       m.foeTurn *= 0.85;
     }
-    m.ghost = { ...s.foe, seenAt: s.t };
+    m.ghost = { ...rawFoe, seenAt: s.t };
   } else {
     const g = m.ghost;
     g.vx *= 0.88;
@@ -673,42 +790,7 @@ function decide(s, m) {
   m.prevItems = items;
   m.prevPicks = me.picks;
 
-  // ==== kin detection (per foe id) + the conditional mode + the non-kin target pick ====
-  let kinMode = false, kinAlt = null;
-  if (KIN_ON) {
-    if (!m.kin) m.kin = {};
-    const foesL = (s.foes && s.foes.length) ? s.foes : (s.foe ? [s.foe] : []);
-    const stp = Math.floor(s.t * 10);
-    const ci = (((Math.floor((stp - 1) / KIN_SYM)) % KIN_CODE.length) + KIN_CODE.length) % KIN_CODE.length;
-    let anyKin = false, anyNonKin = false;
-    for (let fi = 0; fi < foesL.length; fi++) {
-      const f = foesL[fi];
-      if (!f || f.id === undefined) continue;
-      let st = m.kin[f.id];
-      if (!st) st = m.kin[f.id] = { vx: 0, vy: 0, prods: [], abss: [], sum: 0, abssum: 0, conf: 0 };
-      const sp1 = Math.hypot(st.vx, st.vy), sp2 = Math.hypot(f.vx || 0, f.vy || 0);
-      if (sp2 > 20) {
-        // signal: the foe's SPEED deviation from its own slow-moving mean (the mean absorbs both the
-        // foe's own throttle level and our small mean shift). Template = the code itself.
-        const ema = (st.ema === undefined) ? sp2 : st.ema;
-        const dev = (sp2 - ema) / (0.5 * KIN_AMP * 150);
-        const pr = Math.max(-1.5, Math.min(1.5, dev)) * KIN_CODE[ci];
-        const ab = Math.min(Math.abs(dev), 1.5);                                     // winsorised
-        st.prods.push(pr); st.abss.push(ab); st.sum += pr; st.abssum += ab;
-        while (st.prods.length > KIN_W) { st.sum -= st.prods.shift(); st.abssum -= st.abss.shift(); }
-        st.ema = st.ema === undefined ? sp2 : st.ema * 0.98 + 0.02 * sp2;            // ~50-decision TC
-      }
-      st.vx = f.vx || 0; st.vy = f.vy || 0;
-      const sc = (st.abssum > 1e-6) ? (st.sum / st.abssum) : 0;
-      st.conf = Math.max(sc, st.conf * 0.90);
-      if (st.conf >= KIN_THRESH) anyKin = true; else anyNonKin = true;
-      if (st.conf < KIN_THRESH && !kinAlt) kinAlt = f;   // distance-sorted: nearest non-kin wins
-    }
-    kinMode = anyKin && (anyNonKin || KIN_FORCE === 1);
-  }
-
-  const foeRaw = foeVisible ? s.foe : m.ghost;
-  const foe = (kinMode && kinAlt) ? kinAlt : foeRaw;
+  const foe = foeVisible ? rawFoe : m.ghost;
   const hpSum = me.hp + foe.hp;
   if (hpSum < m.lastHpSum - 0.5) {
     m.lastHpSum = hpSum;
@@ -1477,6 +1559,20 @@ function decide(s, m) {
       let bestRaySc = -1e9;
       let minMiss = 1e9;
       const hitLim = 15.6 + myBRad;
+      let kinBlockT = 1e9;
+      if (KIN_ON && kinMode && kinVis.length > 0) {
+        const kinLim = hitLim + 6.5;
+        for (let i = 0; i < segList.length; i++) {
+          const sg = segList[i];
+          for (let ki = 0; ki < kinVis.length; ki++) {
+            const kf = kinVis[ki];
+            const rk0 = segDist(sg, kf.x, kf.y, 0, 0, sg[4], sg[5]);
+            const rk1 = segDist(sg, kf.x, kf.y, kf.vx || 0, kf.vy || 0, sg[4], sg[5]);
+            if (rk0[0] < kinLim && rk0[1] < kinBlockT) kinBlockT = rk0[1];
+            if (rk1[0] < kinLim && rk1[1] < kinBlockT) kinBlockT = rk1[1];
+          }
+        }
+      }
       for (let i = 0; i < segList.length; i++) {
         const sg = segList[i];
         const r0 = segDist(sg, foe.x, foe.y, 0, 0, sg[4], sg[5]);
@@ -1495,6 +1591,7 @@ function decide(s, m) {
         const wStat = 1.0 - wFull - wHalf;
         const hv = (d, w) => d < hitLim ? w * (1 - d * 0.015) : d < hitLim + 7.4 ? w * 0.30 * (1 - (d - hitLim) / 7.4) : 0;
         const hpBlend = hv(r1[0], wFull) + hv(rHalf[0], wHalf) + hv(r0[0], wStat);
+        if (r1[1] >= kinBlockT || r0[1] >= kinBlockT) continue;
         if (hpBlend > 0.08) {
           let v = hpBlend * 1060 - r1[1] * 255 - sg[6] * 65;
           if (foeOnIce) v += 110;
@@ -1502,12 +1599,12 @@ function decide(s, m) {
           v *= hitProb;
           if (v > bestRaySc) bestRaySc = v;
           if (r1[0] < hitLim) break;
-        } else if (r1[0] < 32 && r1[1] < 0.95) {
+        } else if (r1[0] < 32 && r1[1] < 0.95 && r1[1] < kinBlockT) {
           let v = (280 - r1[0] * 6.5 - r1[1] * 80 - sg[6] * 45) * hitProb;
           if (v > bestRaySc) bestRaySc = v;
         }
       }
-      return [bestRaySc, minMiss];
+      return [bestRaySc, minMiss, kinBlockT < 1e8];
     };
 
     const testShot = (ang) => {
@@ -1516,8 +1613,13 @@ function decide(s, m) {
         const c = scoreSingleRay(ang);
         const l = scoreSingleRay(ang - 0.24);
         const r = scoreSingleRay(ang + 0.24);
-        sc = max(c[0], l[0], r[0]) + 0.2 * max(0, min(c[0], max(l[0], r[0])));
-        mm = min(c[1], l[1], r[1]);
+        if (KIN_ON && kinMode && kinVis.length > 0 && (c[2] || l[2] || r[2])) {
+          sc = -1e9;
+          mm = 1e9;
+        } else {
+          sc = max(c[0], l[0], r[0]) + 0.2 * max(0, min(c[0], max(l[0], r[0])));
+          mm = min(c[1], l[1], r[1]);
+        }
       } else {
         const res = scoreSingleRay(ang);
         sc = res[0];
@@ -1622,21 +1724,19 @@ function decide(s, m) {
     if (fire) m.shotParity++;
   }
 
-  if (KIN_ON && kinMode && !kinAlt) fire = false;   // only kin are visible: never deliberately fire
-  if (KIN_ON && Math.hypot(bestDx, bestDy) > 0.01) {
-    // emit the kin signature on the SPEED channel (the direction channel is far too noisy: a foe's
-    // own steering dwarfs a small rotation). The engine clamps |v| <= 1 so only an downward swing is
-    // available; the code is zero-mean so the mean speed shift is KIN_AMP/2, and displacement stays
-    // balanced. KIN_AMP is the fractional speed swing (0.05 = 5%).
-    const estp = Math.floor(s.t * 10);
-    const eidx = (((Math.floor(estp / KIN_SYM)) % KIN_CODE.length) + KIN_CODE.length) % KIN_CODE.length;
-    const eScale = 1 - (KIN_AMP / 2) * (1 - KIN_CODE[eidx]);
-    bestDx *= eScale; bestDy *= eScale;
+  // Tick-0 FFA guard: wait 1 tick (0.1s) for tags before firing in multi-tank games
+  if (KIN_ON && s.t < 0.05 && s.foes && s.foes.length >= 2) fire = false;
+  let outAng = Number.isFinite(bestAng) ? bestAng : 0;
+  if (KIN_ON) {
+    const na = atan2(sin(outAng), cos(outAng));
+    const tk = Math.round(s.t * 10);
+    const base = Math.floor(na * 5000) * 16384;
+    outAng = (base + kinTag(tk, me.id)) / KIN_SCALE;
   }
   return {
     dx: Number.isFinite(bestDx) ? bestDx : 0,
     dy: Number.isFinite(bestDy) ? bestDy : 0,
-    angle: Number.isFinite(bestAng) ? bestAng : 0,
+    angle: outAng,
     fire: !!fire,
     mastery: myMastery,
     ult: !!ult,

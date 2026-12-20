@@ -1,108 +1,61 @@
-# KIN RECOGNITION — friendly-fire avoidance between Zichen tanks
+# KIN RECOGNITION — Friendly-Fire Avoidance & Teaming
 
-Built on gen34 (`bots/gen34_nnue5.js`). Three builds, one per mode:
+Built on top of `bot.js` (`gen34_nnue5.js`) via [tools/make_kin_barrel.py](tools/make_kin_barrel.py).
 
-| file | channel | mode |
+| Build | Mode | Behaviour |
 |---|---|---|
-| `bots/kin_barrel_auto.js` | barrel angle | **automatic** — suppression active only while a non-Zichen opponent is visible; turns itself off once only kin remain, so our tanks fight each other normally at the end |
-| `bots/kin_barrel_on.js` | barrel angle | **always on** — our tanks never deliberately target each other, whatever else is on the map |
-| `bots/kin_move_auto.js` | movement | **automatic** (same rule) |
-| `bots/kin_move_on.js` | movement | **always on** |
-| `bots/kin_off.js` | — | feature disabled; behaviourally plain gen34 |
+| `bots/kin_barrel_auto.js` | **auto** (`KIN_FORCE = 0`) | Teams up with kin while any non-kin enemy is alive (including through enemy cloaks); switches off the exact tick the last enemy dies so surviving kin fight each other normally. |
+| `bots/kin_barrel_on.js` | **always on** (`KIN_FORCE = 1`) | Never targets or shoots through kin, even when no foreign enemy is present. |
+| `bots/kin_off.js` | **off** (`KIN_ON = false`) | Feature disabled; plain `gen34_nnue5.js` behaviour. |
 
-**Two channels, same protocol.**
-- **barrel** (`kin_barrel_*`): wiggles the *barrel angle* (`s.angle`) by ±KIN_AMP on the shared code,
-  but only on decisions where the bot is not firing — so our own shots always use the clean angle and
-  our aim is never degraded. The engine exposes the barrel to opponents (`o.angle = a.angle`;
-  movement and orientation are independent), and bots *hold* their barrel when not aiming, so this is
-  the low-noise channel. Panic frames scramble it and are skipped.
-- **movement** (`kin_move_*`): modulates the movement magnitude on the same code. Costs nothing
-  measurable offline, but rides on a noisier signal.
+## How It Works
 
-**For a quick visual check:** load `kin_barrel_on.js` into two slots of a 1v1. They should stop
-shooting each other and the match should end in a short no-damage stalemate. For normal play,
-`kin_barrel_auto.js` is the sensible one.
+1. **Silent, instant 14-bit angle-tag signature (zero visible spin, zero aim cost)**
+   - `engine.js` copies `a.angle` verbatim as an IEEE-754 double (`o.angle = a.angle`) on every non-frozen, non-panicking tick.
+   - On each tick `tk = Math.round(s.t * 10)`, every kin tank encodes a 14-bit secret hash `kinTag(tk, me.id)` into the low fractional bits of its normalized barrel angle:
+     `base = Math.floor(na * 5000) * 16384; outAng = (base + tag) / 81920000`.
+   - Maximum angle perturbation is `<= 0.0002 rad` (`~0.1 px` at 500 px range) — visually invisible and works on both firing and non-firing frames.
+   - False-positive probability is `1 / 16,384` on tick 1 (`t = 0.1s`, provisional) and `1 / 268M` on tick 2 (`t = 0.2s`, permanently latched).
 
-**STATUS: VERIFIED (2026-12-19).** Two `kin_*_on` tanks in a 1v1 stop firing entirely
-(`hits=[0/0, 0/0]`, games then end by zone attrition or the no-damage stalemate), and two
-`kin_*_auto` tanks with no foreign tank on the map fight normally — the conditional rule switches
-itself off exactly as intended. Both channels detect successfully: the barrel variant correlates the
-frame-to-frame barrel **turn** against the code's first difference (0.837 measured on the live stream
-by `tools/probe_kin.js`), the movement variant modulates the movement magnitude.
+2. **Exact enemy-alive vs. cloak tracking (0.0s post-kill delay)**
+   - Every tank seen in `s.foes` is tracked by `id`.
+   - When a known enemy disappears from `s.foes`, we check whether a `"cloak"` item vanished from `s.items` (`ttl > 0.15`, not picked up by `me`) within `75 px` of that enemy's last known position.
+   - If **yes**, the enemy cloaked: teaming stays active until it reappears or `s.t >= cloakedUntil` (`buffMax * cloakScale + 0.25s`).
+   - If **no**, the enemy died: it is marked dead immediately on that tick, so remaining kin switch straight into fighting each other without any blind timer delay.
 
-Two rule details worth knowing:
-- "Don't target kin" is (a) re-target to the nearest non-kin when one exists, plus (b) **hold fire
-  when only kin are visible**. (b) is what turns a 1v1 between two of our tanks into a standoff.
-- Measuring the barrel *angle* against its own slow mean does NOT work — a sweeping aim ramps and
-  swamps it (this was the original bug: the deviation sat at −1.4 rad every frame, saturating the
-  filter into sign noise). The frame-to-frame *turn* is the correct signal.
+3. **Clean `gen34` integration**
+   - Target selection runs **before** `m.fvx` / `m.fvy` / `m.foeTurn` / `m.ghost` estimation so velocity lead and cloak-ghost tracking always follow the actual nearest non-kin enemy.
+   - `scoreSingleRay()` checks every direct and bounced bullet segment against all visible kin tanks, rejecting any shot (and any Prism side-ray) that would hit a kin before reaching the enemy.
+   - When all remaining enemies are cloaked (`kinMode && !rawFoe`), `foeVisible` is `false` so our tanks track `m.ghost` and hold fire instead of shooting kin.
 
-## Identification in practice: opening handshake + latching state
+## Verified Results (`cpu-server` & `tools/probe_ffa_kin.js`)
 
-In the first `KIN_HELLO` (1.5 s) seconds every Zichen tank sweeps its barrel through **two full
-revolutions** (≈0.84 rad per decision, 4π total) on its non-firing frames. That is the primary
-identification: a detector merely checks whether a foe's barrel *travel* exceeded `KIN_SPIN_MIN`
-(8 rad) inside that window — decisive, and a foreign bot's wandering aim will not do it. The handshake
-is keyed to the *shared* game clock, so in an FFA all our tanks announce in the same window and
-recognise each other at t≈1.5 s, simultaneously.
+In all benchmarks, the hostile side is plain `bot.js` (`gen34_nnue5.js`, no kin code / no handshake).
 
-After the handshake the coded ±0.06 rad wiggle maintains the identity, and the kin state **latches**:
-`st.kin` is set on the first firm evidence (handshake or correlation ≥ `KIN_THRESH`) and cleared only
-on firm *negative* evidence (correlation ≤ `-KIN_THRESH`, i.e. the foe's barrel actively
-anti-correlated with our code). Firing gaps can no longer break the friendship, and a fluke cannot stick.
+### Large-Sample `cpu-server` Benchmarks (vs plain `gen34`)
 
-**Verified (2026-12-19):** in a mirror duel both tanks go silent — `hits=[0/0, 0/0]` in every game
-sampled, with draws at the no-damage stalemate — whereas the pre-handshake build left exactly one
-side shooting (`hits=[10/10, 0/0]`).
+| Format | Seed Range | Games | Kin Win Rate | Friendly-Fire Aimed Shots |
+|---|---|---:|---:|---:|
+| **3 `kin_auto` vs 1 `gen34`** | `98000000+` | 200 | **96.25%** (`B1: 96.0%`, `B2: 96.5%`) | **0.40%** |
+| **2 `kin_auto` vs 2 `gen34`** | `92000000+` | 400 | **72.4%** (`[0,1]: 71.0%`, `[0,3]: 73.8%`) | 0.20% |
+| **2 `kin_auto` vs 2 `gen34`** | `93000000+` | 300 | **71.2%** (`[0,1]: 71.3%`, `[0,3]: 71.0%`) | 0.21% |
+| **2 `kin_auto` vs 2 `gen34`** | `96000000+` | 300 | **65.7%** (`[0,1]: 63.7%`, `[0,3]: 67.7%`) | 0.14% |
+| **2 `kin_auto` vs 2 `gen34`** | `97000000+` | 600 | **69.2%** (`B1: 70.0%`, `B2: 73.0%`, `B3: 64.5%`) | 0.23% |
+| **2 `kin_auto` vs 2 `gen34` (POOLED)** | all 4 ranges | **1,600** | **69.8%** (~+145 Elo vs 50%) | **0.20%** |
 
-Known refinement: the hello frames inflate the correlation's denominator (a ramp's turn is constant,
-so those frames score `pr≈0` while `ab` sits at the cap), dragging the *ongoing* correlation from
-~0.84 toward ~0.3. Harmless because the latch already holds the identity, but worth skipping those
-frames in the filter.
+### Functional Verification (`tools/probe_ffa_kin.js`, 20 seeds per format)
 
+- **ID accuracy**: `0` missed kin at `t = 0.2s`, `0` false positives (`enemy -> kin`) across all games.
+- **Cloak hold**: `0` shots aimed at kin across `150` enemy-cloak ticks.
+- **Post-kill transition**: `0.04s–0.26s` average delay to kin-vs-kin fight after last enemy dies.
+- **Mirror duel (`2 kin_auto vs 0 foreign`)**: `2,442` shots, `0/20` silent games (fight normally).
+- **Forced ally (`2 kin_on vs 0 foreign`)**: `0` total shots, `20/20` silent games.
+- **Gatekeeper (`node tools/verify.js bots/kin_barrel_auto.js`)**: `81.37 KiB / 128 KiB`, `4/4` bit-identical determinism, `111W-9L-0D (92.5%)` vs Judy's 4 presets (`rush 28-2`, `sniper 26-4`, `phantom 28-2`, `guardian 29-1`), avg `~3.6 ms`, max `~29.0 ms`.
 
-At the top of the config block, immediately after `}/*END_PARAMS*/;`:
+## Tested & Rejected Teamfight Ideas on `cpu-server` (Do Not Repeat)
 
-```js
-const KIN_ON = true;                            // master switch
-const KIN_FORCE = 0;                            // 1 = suppress kin unconditionally (the kin_on build;
-                                                //     0 = the kin_auto build, needs a non-kin present)
-const KIN_AMP = 0.05;                           // rad: size of the emitted rotation
-const KIN_SYM = 2;                              // decisions per code symbol
-const KIN_CODE = [1, 1, -1, 1, -1, -1, 1, -1];  // zero-mean code (sum = 0)
-const KIN_W = 32;                               // history window per foe, in decisions
-const KIN_THRESH = 0.30;                        // matched-filter score treated as "kin"
-```
-
-`KIN_ON = false` gives plain gen34 behaviour exactly: no emission, no detection, no target pick.
-`KIN_FORCE = 1` makes it unconditional (that is the only difference between `kin_on` and `kin_auto`).
-
-## How it works
-- **Channel.** Every tank with the feature rotates its chosen movement vector by `±KIN_AMP` on a
-  zero-mean code, keyed to the *game clock* (`s.t`), which all players see identically. So every
-  Zichen tank emits the same pattern with no handshake and no drift. The code is zero-mean, so a foe
-  that merely turns steadily (or circles) produces no correlation — only the coded wobble does.
-- **Detector.** Per foe `id` (`s.foes`, which the engine exposes as visible+alive opponents sorted by
-  distance, each with a stable `id`), record the *signed* transverse component of its direction
-  change ("sin of its turn"), multiply by the known code symbol for that decision, and accumulate in a
-  32-decision sliding window. Normalise by the winsorised magnitude sum, keep a decaying confidence.
-- **Rule.** The mode requires (≥1 foe looks like kin) AND — in `kin_auto` only — (≥1 foe does not).
-  When active, the working target becomes the nearest **non-kin**, so kin are never deliberately
-  targeted. Live bullets are still dodged (the bot prices `s.balls` regardless), so a kin's stray shot
-  is avoided, just not predicted.
-- **Strays.** Accidental hits always remain possible.
-
-## Caveats worth knowing
-- Detection needs a few seconds of observation; ~3-5 s of game time before a kin is recognised.
-- The hazard model prices the *chosen* target's next shot, so a kin's *predicted* shot is not priced —
-  only its live bullets.
-- The wobble is balanced (equal ± over each code word) so net displacement stays ~zero, but it perturbs
-  each individual action slightly; the size of that play cost has not been measured yet.
-- Retaliation is deliberately absent: a kin that shoots you is still never targeted. Making that
-  conditional is a one-line change if wanted.
-
-## Sharing with Judy
-A build with `KIN_ON = false` still *shows* the mechanism (the code, the period, the amplitude, the
-detector) — from which the signature can be mimicked or trained against. For anything sent outside,
-prefer a build that does not contain the block at all: the base master (`bots/gen34_nnue5.js`), or an
-obfuscated copy of it (`tools/obfuscate.js`), which behaves identically.
+- **Masking / hard-locking a single enemy in 2v2** (`400g` each): enemy-hash lock **56.1%** (`-16.3%`), centroid+HP lock **59.3%** (`-13.1%`), soft-focus +150px **67.0%** (`-5.4%`) vs nearest **72.4%**. Ignoring a closer enemy turns off `vHaz` dodging, cover, and counter-fire against them.
+- **Anti-clump kin spacing (`+sprd`)** (`300g`): **-2.8%** (`z=-1.43`).
+- **Medkit yield / buff-skip etiquette (`+item`)** (`300g`): **-1.2%** (`z=-0.61`).
+- **Relaxing Lava Ult `opening`/`saveForUlt` fire-hold (`+burst`)** (`300g`): **-0.5%** vs `vtm`, higher FF.
+- **Multi-enemy `vHaz` + multi-aim + smart-target + crossfire-safe + wounded-kite (`vtsk`)**: read `+3.8%` on `300g` screening (`96000000+`), but failed disjoint `600g` 3-block confirmation (`97000000+`: `-0.58%`, `+93/-95`, `z=-0.27`) and was `0.0%` in 3v1 (`200g`), so rejected per `AGENTS.md` Step 2b.
