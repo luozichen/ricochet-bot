@@ -230,6 +230,8 @@ def parse_model_spec(spec_str: str, args) -> dict:
         "muon_lr": args.muon_lr,
         "muon_wd": args.muon_wd,
         "epochs": args.epochs,
+        "max_seconds": args.max_seconds,
+        "sched": args.sched,
     }
     for tok in parts[1:]:
         k, v = tok.split("=", 1)
@@ -253,6 +255,10 @@ def parse_model_spec(spec_str: str, args) -> dict:
             cfg["muon_wd"] = float(v)
         elif k == "epochs":
             cfg["epochs"] = int(v)
+        elif k == "max_seconds":
+            cfg["max_seconds"] = float(v)
+        elif k == "sched":
+            cfg["sched"] = v
         else:
             raise ValueError(f"Unknown spec key: {k} in {spec_str}")
     return cfg
@@ -270,6 +276,10 @@ def run_single(
     tag = cfg["tag"]
     opt_name = cfg["opt"]
     n_epochs = cfg["epochs"]
+    max_seconds = cfg["max_seconds"]
+    sched_mode = cfg["sched"]
+    if max_seconds > 0:
+        n_epochs = max(n_epochs, 50)  # time-budget controls termination
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
@@ -308,8 +318,14 @@ def run_single(
         extras.append(f"EMA={ema_decay}")
     if cfg["aim_soft_sigma"] > 0:
         extras.append(f"softAim={cfg['aim_soft_sigma']}")
+    if cfg["muon_lr"] != args.muon_lr:
+        extras.append(f"mLR={cfg['muon_lr']}")
     if cfg["muon_wd"] != args.muon_wd:
         extras.append(f"mWD={cfg['muon_wd']}")
+    if sched_mode != "cosine":
+        extras.append(f"sched={sched_mode}")
+    if max_seconds > 0:
+        extras.append(f"budget={int(max_seconds)}s")
     extra_s = (" | " + ", ".join(extras)) if extras else ""
 
     print(
@@ -320,6 +336,7 @@ def run_single(
     best_val = {"loss": float("inf")}
     best_ep = 0
     t_run0 = time.time()
+    train_elapsed = 0.0  # pure training wall-clock time (excludes validation overhead!)
     step_idx = 0
 
     for ep in range(1, n_epochs + 1):
@@ -327,15 +344,29 @@ def run_single(
         model.train()
         perm = rng.permutation(n_train)
         tr_loss_sum = 0.0
+        ep_steps = 0
+        hit_time_budget = False
 
         for s in range(0, steps_per_epoch * bs, bs):
             step_idx += 1
-            # Linear warmup (3%) + cosine decay to 5%
-            warmup = max(1, int(0.03 * total_steps))
-            if step_idx <= warmup:
-                lr_scale = step_idx / warmup
+            ep_steps += 1
+            cur_tr_t = train_elapsed + (time.time() - t0)
+            if max_seconds > 0:
+                prog_all = min(1.0, cur_tr_t / max_seconds)
             else:
-                prog = (step_idx - warmup) / max(1, total_steps - warmup)
+                prog_all = min(1.0, step_idx / max(1, total_steps))
+
+            if prog_all < 0.03:
+                lr_scale = max(0.05, prog_all / 0.03)
+            elif sched_mode == "wsd":
+                # Warmup-Stable-Decay: hold peak LR until 70%, then linear decay to 5%
+                if prog_all < 0.70:
+                    lr_scale = 1.0
+                else:
+                    decay_p = (prog_all - 0.70) / 0.30
+                    lr_scale = max(0.05, 1.0 - 0.95 * decay_p)
+            else:
+                prog = (prog_all - 0.03) / 0.97
                 lr_scale = 0.05 + 0.95 * 0.5 * (1.0 + math.cos(math.pi * prog))
             opt.set_lr_scale(lr_scale)
 
@@ -355,14 +386,18 @@ def run_single(
 
             if ema_params is not None:
                 with torch.no_grad():
-                    # Warmup EMA decay in early steps so EMA tracks fast warmup
                     d_eff = min(ema_decay, (1.0 + step_idx) / (10.0 + step_idx))
                     for ep_t, p in zip(ema_params, model.parameters()):
                         ep_t.mul_(d_eff).add_(p.detach().float(), alpha=1.0 - d_eff)
 
             tr_loss_sum += loss.item()
+            if max_seconds > 0 and (train_elapsed + (time.time() - t0)) >= max_seconds:
+                hit_time_budget = True
+                break
 
-        tr_loss = tr_loss_sum / max(1, steps_per_epoch)
+        dt = time.time() - t0
+        train_elapsed += dt
+        tr_loss = tr_loss_sum / max(1, ep_steps)
 
         # Swap in EMA weights for validation if enabled
         backup_params = None
@@ -396,9 +431,8 @@ def run_single(
         va = {k: v / max(1, va_batches) for k, v in va_sums.items()}
         pr = participation_ratio(torch.cat(trunk_samples, dim=0)) if trunk_samples else 0.0
         va["pr"] = pr
-        dt = time.time() - t0
         print(
-            f"  [ep {ep:02d}/{n_epochs:02d}] ({dt:4.1f}s) tr={tr_loss:.3f} va={va['loss']:.4f} | "
+            f"  [ep {ep:02d} | t={train_elapsed:5.0f}s | st={step_idx:5d}] ({dt:4.1f}s) tr={tr_loss:.3f} va={va['loss']:.4f} | "
             f"move={va['move_acc']*100:4.1f}% bin={va['bin_acc']*100:4.1f}% ang={va['ang_deg']:4.2f}deg "
             f"fire={va['fire_acc']*100:4.1f}% val_mse={va['l_val']:.3f} PR={pr:4.1f}"
         )
@@ -420,7 +454,10 @@ def run_single(
                 for p, bp in zip(model.parameters(), backup_params):
                     p.copy_(bp)
 
-    elapsed = time.time() - t_run0
+        if hit_time_budget:
+            break
+
+    elapsed = train_elapsed if max_seconds > 0 else (time.time() - t_run0)
     res = {
         "model_id": tag,
         "arch_id": model_id,
@@ -428,6 +465,7 @@ def run_single(
         "opt": opt_name,
         "params": params,
         "best_ep": best_ep,
+        "steps": step_idx,
         "elapsed_s": round(elapsed, 1),
         **best_val,
     }
@@ -440,6 +478,8 @@ def main():
     p.add_argument("--models", required=True, help="Comma-separated model IDs (e.g. ric001,ric002,ric003)")
     p.add_argument("--opt", default="auto", choices=["auto", "adamw", "muon", "muon_polar"])
     p.add_argument("--epochs", type=int, default=6)
+    p.add_argument("--max-seconds", type=float, default=0.0, help="Fixed wall-clock training budget in seconds (0=use epochs)")
+    p.add_argument("--sched", default="cosine", choices=["cosine", "wsd"], help="LR schedule: cosine or Warmup-Stable-Decay (wsd)")
     p.add_argument("--batch-size", type=int, default=1024)
     p.add_argument("--lr", type=float, default=8e-4)
     p.add_argument("--wd", type=float, default=1e-3)

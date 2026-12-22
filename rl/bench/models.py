@@ -298,6 +298,9 @@ class RicochetArchV3(nn.Module):
         value_resid: bool = False,
         cross_pool: bool = False,
         geo_bias: bool = False,
+        geo_bias_v2: bool = False,
+        max_ent_tokens: int = MAX_ENT,
+        action_queries: bool = False,
         moe_trunk: bool = False,
         qk_gain_init: float = 2.5,
         logit_softcap: float = 15.0,
@@ -313,9 +316,14 @@ class RicochetArchV3(nn.Module):
         self.value_resid = value_resid
         self.cross_pool = cross_pool
         self.geo_bias = geo_bias
+        self.geo_bias_v2 = geo_bias_v2
+        self.max_ent_tokens = max_ent_tokens
+        self.action_queries = action_queries
         self.moe_trunk = moe_trunk
         self.logit_softcap = logit_softcap
         self.d_model = d_model
+        self.num_layers = num_layers
+        self.num_heads = num_heads
 
         # 1. Spatial CNN
         self.conv1 = nn.Conv2d(GRID_C, cnn_base, kernel_size=3, stride=2, padding=1)        # 12x12
@@ -371,14 +379,17 @@ class RicochetArchV3(nn.Module):
                 for _ in range(num_layers)
             ]
         )
-        if geo_bias:
-            # Exact D2-invariant 2D pairwise geometric attention bias over (|dx|, |dy|, dist)
-            self.geo_mlp1 = nn.Linear(3, 24)
-            self.geo_mlp2 = nn.Linear(24, num_heads)
+        if geo_bias or geo_bias_v2:
+            # Exact D2-invariant 2D pairwise geometric attention bias
+            # v1: (|dx|, |dy|, dist) shared across layers
+            # v2: (|dx|, |dy|, dist, 1/(0.1+dist)) with separate per-layer head projections!
+            in_g = 4 if geo_bias_v2 else 3
+            out_g = (num_layers * num_heads) if geo_bias_v2 else num_heads
+            self.geo_mlp1 = nn.Linear(in_g, 24)
+            self.geo_mlp2 = nn.Linear(24, out_g)
             self.geo_mlp2._zero_init = True
-            # Fixed egocentric coordinates of the SxS spatial grid cells normalized by 500px (same scale as ent rx/500, ry/500!)
             s_g = spatial_grid
-            half_px = 360.0  # GRID_S * GRID_CELL * 0.5 = 24 * 30 * 0.5
+            half_px = 360.0
             coords = []
             for gy in range(s_g):
                 cy = (-half_px + (gy + 0.5) * (720.0 / s_g)) / 500.0
@@ -389,6 +400,18 @@ class RicochetArchV3(nn.Module):
         else:
             self.geo_mlp1 = None
             self.geo_mlp2 = None
+
+        if action_queries:
+            # 3 dedicated learnable action query tokens: [MOVE_Q, AIM_Q, VAL_Q]
+            self.act_q_emb = nn.Parameter(torch.randn(1, 3, d_model) * 0.02)
+            self.act_q_move_proj = nn.Linear(d_model, trunk_dim, bias=False)
+            self.act_q_aim_proj = nn.Linear(d_model, trunk_dim, bias=False)
+            self.act_q_val_proj = nn.Linear(d_model, trunk_dim, bias=False)
+        else:
+            self.act_q_emb = None
+            self.act_q_move_proj = None
+            self.act_q_aim_proj = None
+            self.act_q_val_proj = None
 
         if cross_pool:
             self.cross_pooler = CrossAttnPooler(d_model, scalar_dim=256, num_queries=4, num_heads=num_heads)
@@ -472,8 +495,10 @@ class RicochetArchV3(nn.Module):
         s_feat = F.relu(rms_norm(self.sc_fc2(s1)))
 
         # 3. Build unified token sequence for U-Net Transformer
-        toks = [rms_norm(self.ent_in(entities)) * entity_mask.unsqueeze(-1)]
-        masks = [entity_mask]
+        ent_use = entities[:, : self.max_ent_tokens, :]
+        mask_use = entity_mask[:, : self.max_ent_tokens]
+        toks = [rms_norm(self.ent_in(ent_use)) * mask_use.unsqueeze(-1)]
+        masks = [mask_use]
 
         if self.spatial_tokens:
             # g6: [B, 2C, 6, 6] -> optional pool to [B, 2C, S, S] -> [B, S*S, d_model]
@@ -489,47 +514,64 @@ class RicochetArchV3(nn.Module):
             toks.append(sc_t)
             masks.append(torch.ones((b, 1), device=obs_flat.device, dtype=entity_mask.dtype))
 
+        if self.action_queries:
+            aq_t = rms_norm(self.act_q_emb.expand(b, -1, -1))
+            toks.append(aq_t)
+            masks.append(torch.ones((b, 3), device=obs_flat.device, dtype=entity_mask.dtype))
+
         e = torch.cat(toks, dim=1) if len(toks) > 1 else toks[0]
         full_mask = torch.cat(masks, dim=1) if len(masks) > 1 else masks[0]
         e0 = e
 
-        geo_b = None
-        if self.geo_bias:
-            # Build exact [B, T, 2] egocentric (rx/500, ry/500) coordinates for all tokens
-            coord_parts = [entities[:, :, 6:8]]
+        geo_b_all = None
+        if self.geo_bias or self.geo_bias_v2:
+            coord_parts = [ent_use[:, :, 6:8]]
             if self.spatial_tokens:
                 coord_parts.append(self.sp_coords.expand(b, -1, -1).to(dtype=entities.dtype))
             if self.scalar_token:
                 coord_parts.append(torch.zeros((b, 1, 2), device=obs_flat.device, dtype=entities.dtype))
+            if self.action_queries:
+                coord_parts.append(torch.zeros((b, 3, 2), device=obs_flat.device, dtype=entities.dtype))
             pos = torch.cat(coord_parts, dim=1)  # [B, T, 2]
             diff = (pos.unsqueeze(2) - pos.unsqueeze(1)).abs()  # [B, T, T, 2] -> 100% D2-invariant!
             dist = torch.sqrt(diff.pow(2).sum(dim=-1, keepdim=True) + 1e-6)
-            geo_in = torch.cat([diff, dist], dim=-1)  # [B, T, T, 3]
-            geo_b = self.geo_mlp2(F.silu(self.geo_mlp1(geo_in))).permute(0, 3, 1, 2)  # [B, H, T, T]
+            if self.geo_bias_v2:
+                prox = 1.0 / (0.1 + dist)
+                geo_in = torch.cat([diff, dist, prox], dim=-1)  # [B, T, T, 4]
+                gb = self.geo_mlp2(F.silu(self.geo_mlp1(geo_in)))  # [B, T, T, L*H]
+                geo_b_all = gb.view(b, pos.shape[1], pos.shape[1], self.num_layers, self.num_heads).permute(3, 0, 4, 1, 2)
+            else:
+                geo_in = torch.cat([diff, dist], dim=-1)  # [B, T, T, 3]
+                geo_b_all = self.geo_mlp2(F.silu(self.geo_mlp1(geo_in))).permute(0, 3, 1, 2)
+
+        def get_gb(layer_idx: int):
+            if geo_b_all is None:
+                return None
+            return geo_b_all[layer_idx] if self.geo_bias_v2 else geo_b_all
 
         skips = []
         v0 = None
         for i in range(self.num_enc):
-            out_blk = self.blocks[i](e, e0, full_mask, v0=v0, geo_bias=geo_b)
+            out_blk = self.blocks[i](e, e0, full_mask, v0=v0, geo_bias=get_gb(i))
             if self.value_resid:
                 e, v_cur = out_blk
                 if v0 is None:
                     v0 = v_cur
             else:
                 e = out_blk
-            # Optional depth recurrence on deepest encoder layer (Parameter Golf Loop!)
             if self.depth_recur > 1 and i == self.num_enc - 1:
                 for _ in range(self.depth_recur - 1):
-                    out_r = self.blocks[i](e, e0, full_mask, v0=v0, geo_bias=geo_b)
+                    out_r = self.blocks[i](e, e0, full_mask, v0=v0, geo_bias=get_gb(i))
                     e = out_r[0] if self.value_resid else out_r
             skips.append(e)
         for i in range(self.num_dec):
             if skips:
                 e = e + self.skip_weights[i].view(1, 1, -1) * skips.pop()
-            out_blk = self.blocks[self.num_enc + i](e, e0, full_mask, v0=v0, geo_bias=geo_b)
+            out_blk = self.blocks[self.num_enc + i](e, e0, full_mask, v0=v0, geo_bias=get_gb(self.num_enc + i))
             e = out_blk[0] if self.value_resid else out_blk
 
         e = rms_norm(e) * full_mask.unsqueeze(-1)
+        aq_out = e[:, -3:, :] if self.action_queries else None
         denom = full_mask.sum(dim=1, keepdim=True).clamp(min=1.0)
         e_mean = e.sum(dim=1) / denom
 
@@ -550,23 +592,31 @@ class RicochetArchV3(nn.Module):
             if self.trunk_dropout > 0.0 and self.training:
                 h = F.dropout(h, p=self.trunk_dropout, training=True)
         h = rms_norm(h)
-        h_val = F.dropout(h, p=self.val_dropout, training=self.training) if self.val_dropout > 0.0 else h
+        if self.action_queries and aq_out is not None:
+            h_mv = rms_norm(h + self.act_q_move_proj(aq_out[:, 0, :]))
+            h_am = rms_norm(h + self.act_q_aim_proj(aq_out[:, 1, :]))
+            h_vl = rms_norm(h + self.act_q_val_proj(aq_out[:, 2, :]))
+        else:
+            h_mv = h
+            h_am = h
+            h_vl = h
+        h_val = F.dropout(h_vl, p=self.val_dropout, training=self.training) if self.val_dropout > 0.0 else h_vl
 
-        move_logits = self._softcap(self.move_head(h))
+        move_logits = self._softcap(self.move_head(h_mv))
         if self.joint_heads:
             p_move = torch.softmax(move_logits, dim=-1)
-            h_aim = rms_norm(h + self.move_to_aim(p_move))
+            h_aim = rms_norm(h_am + self.move_to_aim(p_move))
             aim_logits = self._softcap(self.aim_bin_head(h_aim))
             aim_delta = torch.tanh(self.aim_delta_head(h_aim))
             p_aim = torch.softmax(aim_logits, dim=-1)
-            h_fire = rms_norm(h + self.aim_to_fire(torch.cat([p_move, p_aim], dim=-1)))
+            h_fire = rms_norm(h_am + self.aim_to_fire(torch.cat([p_move, p_aim], dim=-1)))
             fire_logits = self._softcap(self.fire_head(h_fire))
             ult_logits = self._softcap(self.ult_head(h_fire))
         else:
-            aim_logits = self._softcap(self.aim_bin_head(h))
-            aim_delta = torch.tanh(self.aim_delta_head(h))
-            fire_logits = self._softcap(self.fire_head(h))
-            ult_logits = self._softcap(self.ult_head(h))
+            aim_logits = self._softcap(self.aim_bin_head(h_am))
+            aim_delta = torch.tanh(self.aim_delta_head(h_am))
+            fire_logits = self._softcap(self.fire_head(h_am))
+            ult_logits = self._softcap(self.ult_head(h_mv))
 
         outs = (
             move_logits,
@@ -682,4 +732,35 @@ def build_bench_model(model_id: str) -> Tuple[nn.Module, str]:
             scalar_token=True, mlp_act="swiglu", parallel_resid=True,
             moe_trunk=True,
         ), "v4 XL + Sparse Top-2 MoE Fusion Trunk (4 SwiGLU Experts)"
+    # === RicochetBench v4 Batch 2: Fixed Wall-Clock Time-Optimal Speed & Architecture Suite ===
+    if model_id == "v4_b2_02":
+        return RicochetArchV3(
+            spatial_tokens=True, spatial_grid=4, scalar_token=True, mlp_act="swiglu",
+            parallel_resid=True, geo_bias_v2=True,
+        ), "9.6M v4_001 + Per-Layer GeoBias v2 (|dx|,|dy|,d,1/(0.1+d))"
+    if model_id == "v4_b2_03":
+        return RicochetArchV3(
+            cnn_base=32, d_model=192, num_heads=6, num_layers=4, mlp_mult=3.0,
+            trunk_dim=384, trunk_blocks=3, spatial_tokens=True, spatial_grid=4,
+            scalar_token=True, mlp_act="swiglu", parallel_resid=True, geo_bias_v2=True,
+        ), "Turbo Compact (~5.2M): d=192 4L + trunk=384 x3 + cnn=32 + GeoBias v2 (~2x faster/ep)"
+    if model_id == "v4_b2_04":
+        return RicochetArchV3(
+            spatial_tokens=True, spatial_grid=4, scalar_token=True, mlp_act="swiglu",
+            parallel_resid=True, geo_bias_v2=True, max_ent_tokens=32,
+        ), "Active-32 Token Pruned (49 toks vs 65, 9.6M) + GeoBias v2"
+    if model_id == "v4_b2_05":
+        return RicochetArchV3(
+            cnn_base=40, d_model=256, num_heads=8, num_layers=4, mlp_mult=3.0,
+            trunk_dim=384, trunk_blocks=2, spatial_tokens=True, spatial_grid=4,
+            scalar_token=True, mlp_act="swiglu", parallel_resid=True, geo_bias_v2=True,
+            max_ent_tokens=32, action_queries=True,
+        ), "Action-Query Transformer ([MOVE_Q,AIM_Q,VAL_Q] + sleek 2L 384 trunk + 52 toks + GeoBias v2)"
+    if model_id == "v4_b2_06":
+        return RicochetArchV3(
+            cnn_base=40, d_model=320, num_heads=10, num_layers=2, mlp_mult=3.0,
+            trunk_dim=384, trunk_blocks=2, spatial_tokens=True, spatial_grid=4,
+            scalar_token=True, mlp_act="swiglu", parallel_resid=True, geo_bias_v2=True,
+            max_ent_tokens=32,
+        ), "Wide-Shallow Turbo (2L d=320 + sleek 2L 384 trunk + 49 toks + GeoBias v2)"
     raise ValueError(f"Unknown RicochetBench model_id: {model_id}")
