@@ -1,0 +1,35 @@
+{
+  "obs": {
+    "scalar_dim": 64,
+    "grid_channels": 10,
+    "grid_size": 24,
+    "grid_cell_px": 30,
+    "max_entities": 32,
+    "entity_dim": 24
+  },
+  "action": {
+    "num_move": 17,
+    "num_aim_bins": 64,
+    "num_mastery": 3
+  },
+  "model": {
+    "cnn_base": 32,
+    "entity_d_model": 128,
+    "entity_heads": 4,
+    "entity_layers": 2,
+    "trunk_dim": 384,
+    "trunk_blocks": 2
+  },
+  "league": {
+    "opponents": [
+      { "name": "gen34_master", "path": "bot.js", "weight": 0.36 },
+      { "name": "gen30_ember_mech", "path": "bots/gen30_ember_mech.js", "weight": 0.14 },
+      { "name": "gen24_classic", "path": "bots/gen24_no_strafe_no_aura.js", "weight": 0.12 },
+      { "name": "judy_ember2", "path": "judy/EMBER-II.js", "weight": 0.14 },
+      { "name": "preset_sniper", "path": "vendor/ricochet-arena/sniper.js", "weight": 0.06 },
+      { "name": "preset_rush", "path": "vendor/ricochet-arena/rush.js", "weight": 0.06 },
+      { "name": "preset_guardian", "path": "vendor/ricochet-arena/guardian.js", "weight": 0.06 },
+      { "name": "preset_phantom", "path": "vendor/ricochet-arena/phantom.js", "weight": 0.06 }
+    ]
+  }
+}

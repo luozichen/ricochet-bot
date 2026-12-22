@@ -3,3 +3,14 @@ node_modules/
 .DS_Store
 *.log
 data/*.bin
+rl/runs/
+rl/data/
+rl/exported/
+rl/cpp/*.so
+replays/
+**/__pycache__/
+*.pt
+*.pth
+*.onnx
+*.npz
+

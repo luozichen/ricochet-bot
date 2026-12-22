@@ -1,0 +1,108 @@
+# RicochetBench — Master Ablation Log
+
+Fixed benchmark dataset: `rl/data/bc_v2_gen34_4k.bin` (`1,105,073` train / `58,161` val, contiguous tail split, seed `42`).
+Metric: **Canonical Hard Validation Loss** (lower is better) + per-head accuracies (`Move%`, `Bin%`, `Ang°`, `Fire%`, `ValMSE`) + Trunk Participation Ratio (`PR`).
+
+---
+
+## Batch 1 — 6-Epoch Fixed-Budget Ablations (GPU 1, `bfloat16`, `batch=1024`)
+
+| ID | Description | Opt | Params | Best Val Loss | Δ vs `ric001` | Δ vs `ric002` | Move% | Bin% | Ang° | Fire% | ValMSE | Time | Verdict |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `ric001` | v2 Baseline (`ReLU²`, GatedAttn) | `adamw` | 9.57M | `3.1497` (Ep 4) | `0.0000` | `+0.1401` | 44.2% | 83.6% | 2.07° | 96.7% | 1.078 | 406s | Control |
+| **`ric002`** | **`ric001` + Muon (NS5 on 2D weights)** | `muon` | 9.57M | **`3.0096`** (Ep 5) | **`-0.1401`** | `0.0000` | 46.3% | **86.8%** | 1.93° | **97.1%** | 1.155 | 456s | **BIG KEEP** |
+| **`ric003`** | **Spatial (`6×6=36`) + Scalar Cross-Attn** | `muon` | 9.67M | **`2.9915`** (Ep 5) | **`-0.1582`** | **`-0.0181`** | **46.9%** | 86.2% | 1.92° | 97.0% | 1.144 | 875s | **KEEP (New SOTA)** |
+| **`ric004`** | **SwiGLU MLPs (param-matched)** | `muon` | 9.51M | **`2.9928`** (Ep 4) | **`-0.1569`** | **`-0.0168`** | 46.5% | 86.0% | **1.91°** | 97.0% | 1.151 | 501s | **KEEP (Best/FLOP)** |
+| `ric005` | Dual-Scale 2D Hydra CNN (`k=3 + dil-k=5`) | `muon` | 9.48M | `3.0336` (Ep 4) | `-0.1161` | `+0.0240` | 45.8% | 85.7% | 1.95° | 97.0% | 1.164 | 472s | **DROP** |
+
+### Batch 1 Key Diagnostics
+1. **Muon is a massive win (`-0.1401` val loss)** at identical parameter count (`9.57M`) and only `+12%` wall time (`456s` vs `406s`): Move `+2.1%`, 64-bin Aim `+3.2%`, Angle `2.07° → 1.93°`, Fire `96.7% → 97.1%`.
+2. **Spatial+Scalar Cross-Attention (`ric003`, `-0.0181`)** and **SwiGLU (`ric004`, `-0.0168`)** both broke the `3.00` barrier independently — and they are completely orthogonal, so stacking them is Batch 2's #1 priority! Note `ric003` (`86` tokens) nearly doubled compute time (`875s` vs `456s`), so we should also test a faster `4×4=16` spatial token grid (`66` tokens) for CPU latency efficiency.
+3. **Hydra CNN (`ric005`, `+0.0240`)** regressed — drop dilated gated convs, keep the standard residual 2D conv encoder.
+4. **Generalization / Value-Head Overfitting Bottleneck**: Every model hit a wide train-val gap by Ep 5–6 (`tr=1.7` vs `va=3.0`, and `ValMSE` rose from `0.95 → 1.15–1.20`, worse than predicting `0.0`!). That alone adds `+0.10` to `va_loss`. Next priorities: **stack winners (`ric003+ric004`)**, test **Batch 2 blocks (`ric006/007/008`, `muon_polar`, circular soft aim)**, **regularization (EMA, dropout/wd, value-head dropout)**, **exact `D2` 4-fold arena symmetry augmentation (`id, flipX, flipY, rot180`)**, and **recursive dataset expansion (`ppo_v2_large/best.pt` + `gen34`, 16k+ games)**!
+
+---
+
+## Batch 2 — Stacking Winners, Fast `4×4` Tokens, Exact `D2` Symmetry & Regularization (GPU 1, 6 epochs, `batch=1024`)
+
+| ID | Description | Opt | Params | Best Val Loss | Δ vs `ric001` | Δ vs prev best | Move% | Bin% | Ang° | Fire% | ValMSE | Time | Verdict |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `ric002p` | `ric004` (SwiGLU) + Polar Express Muon | `muon_polar` | 9.51M | `3.0385` (Ep 4) | `-0.1112` | `+0.0457` vs `ric004` | 46.5% | 85.6% | 1.95° | 97.0% | 1.214 | 530s | **DROP** (overfits harder than NS5) |
+| **`ric010`** | **Batch 1 Stack: Spatial (`6×6`) + Scalar + SwiGLU** | `muon` | 9.61M | **`2.9825`** (Ep 5) | `-0.1672` | `-0.0090` vs `ric003` | 47.3% | 86.5% | 1.87° | 97.1% | 1.160 | 920s | **KEEP** (stacks cleanly!) |
+| **`ric010_fast`** | **Fast Spatial (`4×4=16`) + Scalar + SwiGLU** (`65` toks) | `muon` | 9.60M | **`2.9676`** (Ep 5) | `-0.1821` | **`-0.0149`** vs `ric010` | 47.5% | 86.4% | 1.94° | 97.2% | 1.161 | 646s | **BIG KEEP** (better & **1.42× faster**!) |
+| **`ric011`** | **`ric010_fast` + Exact `D2` 4-Fold Arena Symmetry** | `muon` | 9.60M | **`2.5753`** (Ep 6*) | **`-0.5744`** | **`-0.3923`** vs `ric010_fast` | **50.4%** | **89.3%** | **1.62°** | **97.6%** | **0.975** | 672s | **MASSIVE SOTA** (*still falling at Ep 6!) |
+| `ric012` | `ric011` + Dropout (`0.10/0.25`) + EMA `0.998` + `softAim=0.6` + `mWD=0.03` | `muon` | 9.60M | `3.1437` (Ep 6) | `-0.0060` | `+0.5684` (softAim CE floor!) | **50.9%** | 88.3% | 1.67° | 97.5% | 1.018 | 693s | **SPLIT!** (Drop `softAim`; keep **EMA** — Ep 1 jumped `+1.4%` Move / `+4.1%` Bin & Ep 6 hit **50.9%** Move!) |
+
+### Batch 2 Key Diagnostics
+1. **Exact `D2` 4-Fold Arena Symmetry (`ric011`) is a NUCLEAR BREAKTHROUGH (`-0.3923` val loss in 6 epochs, `-0.5744` total vs `ric001`!)**:
+   - Move accuracy shattered 50% (`44.2% → 50.4%`), 64-bin aim hit **`89.3%`** (`1.62°`!), fire hit **`97.6%`**, and `ValMSE` dropped from `1.16 → 0.717` (Ep 1) / `0.975` (Ep 6).
+   - Zero overhead (`672s` vs `646s`), zero extra disk space, and still dropping sharply at Epoch 6!
+2. **Fast `4×4` Spatial Tokens (`ric010_fast`) strictly dominates `6×6` (`ric010`)**: `-0.0149` better val loss (`2.9676` vs `2.9825`), better Move (`47.5%`), AND **1.42× faster** (`646s` vs `920s`, much better for CPU inference too!).
+3. **Polar Express Muon (`ric002p`) dropped (`+0.0457`)**: Standard NS5 Muon generalizes cleanly better and is faster.
+4. **EMA hidden gem inside `ric012`**: `softAim=0.6` added a `+0.60` entropy floor on hard-CE evaluation, masking the fact that `ric012` crushed `ric011` on **Ep 1 (`Move 43.4% vs 42.0%`, `Bin 83.4% vs 79.3%`, `Ang 2.06° vs 2.39°`)** AND beat `ric011` on **Ep 6 Move (`50.9%` vs `50.4%`)**! Batch 3 must immediately isolate **EMA (`0.998`)** and **Dropout/WD** with **hard CE (`sigma=0`)**, plus test Batch 3 architecture blocks (`Depth Recurrence ×2`, `neon046 QKV Intent Gate`, `Parallel Residuals`) and **12-epoch scaling** on the `ric011` (`4×4 Spatial + Scalar + SwiGLU + Muon + D2`) base!
+
+---
+
+## Batch 3 — EMA Isolation, Regularization & Block Innovations on `ric011` (`4×4+SwiGLU+D2`) Base (GPU 1, 6 epochs, `batch=1024`)
+
+*Paired full-val SE = `±0.022` (259 disjoint trajectories).*
+
+| ID | Description | Opt | Params | Ep 1 Val | Best Val Loss | Δ vs `ric013a` | Move% | Bin% | Ang° | Fire% | ValMSE | Time | Verdict |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **`ric013a`** | **`ric011` + Cosine EMA (`0.998`) only** | `muon` | 9.60M | `2.9906` | **`2.5531`** (Ep 6) | `0.0000` | 50.7% | **89.6%** | **1.60°** | **97.6%** | 0.951 | 722s | **NEW SOTA (KEEP)** (`-0.5966` vs `ric001`!) |
+| **`ric016`** | **`ric013a` + Parallel Attn/MLP Residuals (PG PR #1529)** | `muon` | 9.60M | **`2.9151`** | **`2.5593`** (Ep 6) | `+0.0062` (tie, 0.3σ) | **50.9%** | 89.4% | 1.63° | 97.4% | **0.926** | **678s** | **KEEP/TIE** (fastest Ep 1–5, best Move & ValMSE, `-6%` wall time!) |
+| `ric014` | `ric013a` + Depth Recurrence ×2 (PG PR #1394) | `muon` | 9.60M | `2.9968` | `2.5841` (Ep 6) | `+0.0310` | **50.9%** | 89.1% | 1.66° | 97.4% | 0.962 | 799s | **DROP** (slower & `+1.4σ` worse) |
+| `ric013b` | `ric013a` + Trunk/Val Dropout (`0.05/0.25`) + `mWD=0.03` | `muon` | 9.60M | `3.0368` | `2.6040` (Ep 6) | `+0.0509` | 50.0% | 89.1% | 1.66° | 97.4% | 0.930 | 699s | **DROP** (hurts policy heads) |
+| `ric015` | `ric013a` + NeonBench `neon046` QKV Intent Gate | `muon` | 9.60M | `3.0601` | `2.6314` (Ep 6) | `+0.0783` | 49.7% | 88.9% | 1.67° | 97.2% | 0.947 | 703s | **DROP** (standard `proj` gate clearly better) |
+| `ric017` | `ric013a` + Soft-Conditioned Joint Action Heads | `muon` | 9.65M | `2.9921` | `2.6361` (Ep 6) | `+0.0830` | 50.2% | 89.0% | 1.69° | 97.4% | 0.995 | 706s | **DROP** (overfits `ValMSE=0.995`) |
+
+### Summary of Proven v3 Architecture Stack (`3.1497 → 2.5531`, **`-0.5966`**, `-29σ`)
+- **Keep**: NS5 Muon (`-0.140`) + Fast `4×4=16` Spatial & Scalar Cross-Attention (`-0.024`, `1.42×` faster) + SwiGLU MLPs (`-0.017`) + Exact 4-Fold `D2` Arena Symmetry (`-0.392`) + Cosine EMA `0.998` (`-0.022`, `-0.247` at Ep 1) + **Parallel Attn/MLP Residuals (`ric016`)** (fastest Ep 1–5, best Move `50.9%`, best `ValMSE` `0.926`, `-6%` wall time, and #1 in live zero-RL gameplay!).
+- **Drop**: Hydra CNN, Polar Express Muon, Circular Soft Aim, Depth Recurrence ×2, Trunk Dropout, QKV Intent Gate, Joint Action Heads.
+
+### Zero-RL Gameplay Verification (2,400 games on GPU 1, 200g vs `gen34` + 200g vs `sniper` each, 0 RL steps!)
+
+| ID | `ValLoss` | `vs gen34` (200g) | Elo vs `gen34` | `vs sniper` (200g) | Elo vs `sniper` | Gain vs `ric001` |
+|---|---:|---:|---:|---:|---:|---|
+| `ric001` (v2 AdamW) | `3.1497` | `13.5%` (±2.4%) | `-323` | `64.5%` (±3.4%) | `+104` | — |
+| `ric002` (+ Muon NS5) | `3.0096` | `25.5%` (±3.1%) | `-186` | `73.0%` (±3.1%) | `+173` | `+137` / `+69` Elo |
+| `ric010_fast` (+ `4×4` Spatial + Scalar + SwiGLU) | `2.9676` | `27.5%` (±3.2%) | `-168` | `79.5%` (±2.9%) | `+235` | `+154` / `+132` Elo |
+| `ric011` (+ Exact `D2` Symmetry) | `2.5753` | `25.2%` (±3.1%) | `-189` | `80.5%` (±2.8%) | `+246` | `+134` / `+143` Elo |
+| `ric013a` (+ Cosine EMA `0.998`) | `2.5531` | `27.8%` (±3.2%) | `-166` | `80.0%` (±2.8%) | `+241` | `+157` / `+137` Elo |
+| **`ric016` (+ Parallel Residuals, PG PR #1529)** | **`2.5593`** | **`30.0%`** (±3.2%) | **`-147`** | **`82.0%`** (±2.7%) | **`+263`** | **`+176` vs gen34 / `+160` vs sniper!** |
+
+---
+
+## Stage 1 Production Pretraining — `bc_v3_large` (Recursive Expert Iteration, GPU 1)
+
+- **Architecture**: `RicochetNet v3_large` (`9,604,110` params: `4×4` Spatial + Scalar Cross-Attn + SwiGLU + Parallel Attn/MLP Residuals).
+- **Recursive Dataset**: `1,105,073` balanced `gen34` train frames (`bc_v2_gen34_4k.bin`) + `617,500` winning RL frames from `ppo_v2_large/best.pt` (`bc_v3_ppo2_wins.bin`, `3,978` wins / `7,089` games = `56.4%` league WR) = **`1,722,573` train frames** (`×4 D2` = `6.89M` effective frames). Value head MSE masked strictly to balanced games (`val_mse = 0.702` at Ep 1, `0.935` at Ep 6).
+- **Training**: 12 epochs, NS5 Muon (`0.02`) + AdamW (`8e-4`) + Exact `D2` Symmetry + Cosine EMA (`0.998`); best checkpoint at Ep 6 (`sel_loss=2.6957`, `gen34_va=2.7472`, `rl_va=2.6184`, `rl_move=65.3%`).
+- **Zero-RL Gameplay Verification (400 games, 0 RL steps)**:
+  - **`vs gen34` (`bot.js`)**: **`74W-126L-0D = 37.0%` (`±3.4%`, `-92.5 Elo`)** — **`+230 Elo` over `ric001` (`13.5%`)** and **`+55 Elo` over `gen34`-only `ric016` (`30.0%`)**, breaking the single-teacher BC ceiling before RL even starts!
+  - **`vs sniper`**: **`142W-58L-0D = 71.0%` (`±3.2%`, `+155.5 Elo`)**.
+- **Stage 2 RL (`ppo_v3_large`)**: Launched on GPU 1 (`CUDA_VISIBLE_DEVICES=1`, C++ OpenMP 256 envs + `gen34` hybrid league 1-in-3 updates, 40M steps).
+  - **2,000-Game Deterministic Multi-Block Evaluation (at `6.15M–6.64M` steps, 3 disjoint 200g blocks each)**:
+    - **`ppo_v3 BEST` (`upd 250`, `6.15M` steps) vs `gen34` (`bot.js`)**: Block 1 `74.5%`, Block 2 `74.5%`, Block 3 `73.0%` → **POOLED `444W-156L-0D = 74.00% ± 1.79%`** (`95% CI [70.5%, 77.5%]`, **`z = +13.40σ`**, **`+181.7 Elo`**, `block_std = 0.9%`).
+    - **`ppo_v3 LATEST` (`upd 270`, `6.64M` steps) vs `gen34` (`bot.js`)**: Block 1 `73.5%`, Block 2 `70.5%`, Block 3 `65.0%` → **POOLED `415W-179L-6D = 69.67% ± 1.88%`** (`95% CI [66.0%, 73.3%]`, **`z = +10.48σ`**, **`+144.4 Elo`**, `block_std = 4.3%`).
+    - **Preset Generalization Gate (`ppo_v3 BEST`, 800g, zero RL exposure to presets)**: `guardian 82.5%`, `phantom 93.0%`, `rush 94.0%`, `sniper 89.5%` → **`89.75%` combined** (`718W-82L-0D`).
+    - **Unseen Heavy Classicals (`200g` each)**: **`judy/bot2.js` `74.0%` (`+181.7 Elo`, `z=+7.74σ`)**, **`judy/EMBER-II.js` `67.0%` (`+123.0 Elo`, `z=+5.11σ`)**.
+
+---
+
+## RicochetBench v4 — Scaling & Geometric/MoE Ablations on `v2.2.0` (`7f7d87e`, 6,000 games = `1,761,610` frames, GPU 1, NS5 Muon + `D2` + EMA `0.998`)
+
+| ID | Description | Params | Sec/Ep | Total Time | Best Val Loss | Val @ ~1080s | Move% | Bin% | Ang° | Fire% | ValMSE | Verdict |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **`v4_005`** | **`v4 XL` + `D2`-Invariant 2D Geometric Attention Bias `B_geo(\|Δx\|, \|Δy\|, dist)`** | **`16.63M`** (+346p) | `298s` | `1789s` | **`2.4640`** (Ep 6) | `2.5033` (Ep 4) | 51.3% | 90.7% | 1.55° | 97.8% | **`0.990`** | **#1 OVERALL SOTA (KEEP `geo_bias`, port to 9.6M!)** |
+| `v4_002` | `v4 XL` (`d=320`, 6L U-Net, `trunk=640`) | 16.63M | `290s` | `1740s` | `2.4702` (Ep 6) | `2.5138` (Ep 4) | 51.4% | **91.1%** | **1.54°** | **97.9%** | 1.039 | Control XL (pure scale = noise `-0.004`, 1.6× slower) |
+| **`v4_001`** | **Control (`v3_large`: `4×4` + Scalar + SwiGLU + Parallel)** | **9.60M** | **`180s`** | **`1083s`** | **`2.4740`** (Ep 6) | **`2.4740`** | 51.2% | 90.9% | **1.54°** | **97.9%** | 1.017 | **PARETO SPEED WINNER (`1.65×` faster)** |
+| `v4_003` | `v4 MEGA` (`d=384`, 6L U-Net, `trunk=768 × 6`) | 27.81M | `339s` | `2032s` | `2.4843` (Ep 5) | `2.5537` (Ep 3) | 51.4% | 90.9% | 1.55° | 97.8% | 1.039 | **DROP** (overfits earlier & 1.9× slower) |
+| `v4_006` | `v4 XL` + Sparse Top-2 MoE Trunk (4 SwiGLU Experts) | 29.67M | `323s` | `1937s` | `2.4944` (Ep 6) | `2.5324` (Ep 4) | **51.5%** | 90.6% | 1.58° | 97.8% | 1.038 | **DROP** (`+0.024` worse than `v4_002`) |
+| `v4_004` | `v4 XL` + V-Residual (`v_mix`) + 4-Query Cross-Attn Pool | 17.27M | `305s` | `1828s` | `2.4971` (Ep 6) | `2.5313` (Ep 4) | 51.4% | 90.6% | 1.56° | **97.9%** | 1.032 | **DROP** (`+0.027` worse than `v4_002`) |
+
+### RicochetBench v4 Batch 1 Key Diagnostics
+1. **Pure scaling (`9.6M → 16.6M → 27.8M`) saturates at `9.6M`**: `v4_002` (`-0.004`, 1.6× slower) and `v4_003` (`+0.010`, 1.9× slower) show `9.6M` is compute-optimal on 6k games.
+2. **`D2`-Invariant 2D Geometric Attention Bias (`v4_005`) is a clean architectural win**: For just **+346 params** and `+2.7%` runtime, it beat `v4_002` at **every epoch (Ep 2–6)**, set the #1 `ValLoss` (`2.4640`), was the **only** model to keep `ValMSE < 1.0` (`0.990` vs `1.039`), and raised trunk `PR` (`32.6 → 35.3`).
+3. **V-Residual + Cross-Attn Pool (`v4_004`) & Sparse Top-2 MoE (`v4_006`) dropped**: Both regressed `+0.024–0.027` vs `v4_002`.
+4. **Clear Next Move**: Port `geo_bias` (and test per-layer + `1/(0.1+dist)` close-range kernel) down to our fast **`9.60M`** Pareto winner → collect **`~1M` winning `ppo_v3` frames under `v2.2.0`** → recursive **`bc_v4`** pretraining → Stage 2 **`ppo_v4`** RL on our verified bit-exact `v2.2.0` C++ engine!
