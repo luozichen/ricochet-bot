@@ -36,11 +36,9 @@ from rl.env.vec_env import OBS_FLOATS, RicochetVecEnv
 from rl.models.net import ModelConfig, RicochetNet
 
 
-def compute_kl_to_ref(policy: RicochetNet, ref: RicochetNet, obs: torch.Tensor) -> torch.Tensor:
-    """Approximate KL(policy || ref) across discrete heads + MSE on aim_delta."""
-    m1, b1, d1, f1, u1, _, _ = policy.forward_flat(obs)
-    with torch.no_grad():
-        m0, b0, d0, f0, u0, _, _ = ref.forward_flat(obs)
+def compute_kl_from_outs(outs_p, ref_m, ref_b, ref_d, ref_f, ref_u) -> torch.Tensor:
+    """Zero-redundant-forward KL(policy || ref) using precomputed policy & cached ref logits."""
+    m1, b1, d1, f1, u1, _, _ = outs_p
 
     def cat_kl(l_p, l_q):
         log_p = F.log_softmax(l_p, dim=-1)
@@ -48,14 +46,13 @@ def compute_kl_to_ref(policy: RicochetNet, ref: RicochetNet, obs: torch.Tensor) 
         p = log_p.exp()
         return (p * (log_p - log_q)).sum(dim=-1).mean()
 
-    kl = (
-        cat_kl(m1, m0)
-        + cat_kl(b1, b0)
-        + cat_kl(f1, f0)
-        + 0.25 * cat_kl(u1, u0)
-        + F.mse_loss(d1, d0)
+    return (
+        cat_kl(m1, ref_m)
+        + cat_kl(b1, ref_b)
+        + cat_kl(f1, ref_f)
+        + 0.25 * cat_kl(u1, ref_u)
+        + F.mse_loss(d1, ref_d)
     )
-    return kl
 
 
 class SnapshotPool:
@@ -123,6 +120,7 @@ def main():
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--device", default="auto", help="auto|cuda|cpu")
     p.add_argument("--no-amp", action="store_true")
+    p.add_argument("--compile", action="store_true", help="Enable torch.compile(net) for ~3x faster PPO updates")
     args = p.parse_args()
 
     torch.manual_seed(args.seed)
@@ -191,6 +189,21 @@ def main():
     optimizer = torch.optim.AdamW(net.parameters(), lr=args.lr, eps=1e-5, weight_decay=1e-4, fused=(device.type == "cuda"))
     scaler = torch.amp.GradScaler("cuda", enabled=(use_amp and amp_dtype == torch.float16))
 
+    opt_net = net
+    if args.compile and device.type == "cuda":
+        t_c0 = time.time()
+        opt_net = torch.compile(net)
+        net.train()
+        d_obs = torch.zeros((args.minibatch_size, OBS_FLOATS), device=device, dtype=torch.float32)
+        optimizer.zero_grad(set_to_none=True)
+        with torch.amp.autocast(device.type, dtype=amp_dtype, enabled=use_amp):
+            d_outs = opt_net(d_obs)
+            d_loss = sum(o.float().mean() for o in d_outs)
+        d_loss.backward()
+        optimizer.zero_grad(set_to_none=True)
+        torch.cuda.synchronize(device)
+        print(f"[train_ppo] torch.compile warmup finished in {time.time() - t_c0:.1f}s", flush=True)
+
     num_envs = args.num_envs if (args.backend == "cpp" and args.num_envs > 0) else (args.num_workers * args.envs_per_worker)
     if args.backend == "cpp":
         modes = np.ones(num_envs, dtype=np.uint8)
@@ -224,6 +237,7 @@ def main():
     recent_league_wr = deque(maxlen=200)
     recent_sp_wr = deque(maxlen=200)
     recent_ep_len = deque(maxlen=200)
+    recent_mastery = deque(maxlen=400)
     best_league_wr = -1.0
 
     # Optional secondary Node VecEnv for periodic real JS-bot (e.g. gen34) updates during C++ self-play
@@ -338,6 +352,8 @@ def main():
                         c_logp_buf[step] = logp_t.cpu()
                         c_val_buf[step] = val_t.cpu()
 
+                    for e_idx in np.where(j_first > 0.5)[0]:
+                        recent_mastery.append(int(act_me_np[e_idx, 5]))
                     j_obs, _, rewards, dones, infos = js_vec_env.step(act_me_np, None, shaping_weight=shaping_w)
                     c_rew_buf[step] = torch.from_numpy(rewards)
                     c_done_buf[step] = torch.from_numpy(dones.astype(np.float32))
@@ -395,6 +411,8 @@ def main():
                                 )
                             act_opp_np[sp_mask] = opp_act_t.cpu().numpy()
 
+                    for e_idx in np.where(is_first > 0.5)[0]:
+                        recent_mastery.append(int(act_me_np[e_idx, 5]))
                     obs_me, obs_opp, rewards, dones, infos = vec_env.step(
                         act_me_np, act_opp_np, shaping_weight=shaping_w
                     )
@@ -432,43 +450,58 @@ def main():
                 adv_buf[t] = last_gae
             ret_buf = adv_buf + c_val_buf
 
-            # ---- 3. PPO UPDATE ----
+            # ---- 3. PPO UPDATE (GPU-resident rollout + compiled forward + single-pass cached KL) ----
             t_opt0 = time.time()
             net.train()
             cur_batch = cur_n * args.rollout_steps
-            b_obs = c_obs_buf.reshape(-1, OBS_FLOATS)
-            b_act = c_act_buf.reshape(-1, 6)
-            b_logp = c_logp_buf.reshape(-1)
-            b_adv = adv_buf.reshape(-1)
-            b_ret = ret_buf.reshape(-1)
-            b_val = c_val_buf.reshape(-1)
-            b_ult = c_ult_buf.reshape(-1)
-            b_first = c_first_buf.reshape(-1)
+            g_obs = c_obs_buf.reshape(-1, OBS_FLOATS).to(device, non_blocking=True)
+            g_act = c_act_buf.reshape(-1, 6).to(device, non_blocking=True)
+            g_logp = c_logp_buf.reshape(-1).to(device, non_blocking=True)
+            g_adv = adv_buf.reshape(-1).to(device, non_blocking=True)
+            g_ret = ret_buf.reshape(-1).to(device, non_blocking=True)
+            g_val = c_val_buf.reshape(-1).to(device, non_blocking=True)
+            g_ult = c_ult_buf.reshape(-1).to(device, non_blocking=True)
+            g_first = c_first_buf.reshape(-1).to(device, non_blocking=True)
 
-            inds = np.arange(cur_batch)
             mb_size = min(args.minibatch_size, cur_batch)
+
+            # Precompute frozen bc_ref logits ONCE per rollout (saves 4x redundant ref forward passes!)
+            ref_m = ref_b = ref_d = ref_f = ref_u = None
+            if kl_w > 0 and bc_ref is not None:
+                rm_l, rb_l, rd_l, rf_l, ru_l = [], [], [], [], []
+                with torch.no_grad(), torch.amp.autocast(device.type, dtype=amp_dtype, enabled=use_amp):
+                    for s0 in range(0, cur_batch, mb_size):
+                        m0, b0, d0, f0, u0, _, _ = bc_ref.forward_flat(g_obs[s0 : s0 + mb_size])
+                        rm_l.append(m0); rb_l.append(b0); rd_l.append(d0); rf_l.append(f0); ru_l.append(u0)
+                ref_m = torch.cat(rm_l, dim=0)
+                ref_b = torch.cat(rb_l, dim=0)
+                ref_d = torch.cat(rd_l, dim=0)
+                ref_f = torch.cat(rf_l, dim=0)
+                ref_u = torch.cat(ru_l, dim=0)
+
             pg_losses, v_losses, ent_losses, kl_losses, clip_fracs = [], [], [], [], []
 
             for _ in range(args.ppo_epochs):
-                rng.shuffle(inds)
+                perm_gpu = torch.randperm(cur_batch, device=device)
                 approx_kls = []
                 for start in range(0, cur_batch, mb_size):
-                    mb = inds[start : start + mb_size]
-                    mb_obs = b_obs[mb].to(device, non_blocking=True)
-                    mb_act = b_act[mb].to(device, non_blocking=True)
-                    mb_old_logp = b_logp[mb].to(device, non_blocking=True)
-                    mb_adv = b_adv[mb].to(device, non_blocking=True)
-                    mb_ret = b_ret[mb].to(device, non_blocking=True)
-                    mb_old_val = b_val[mb].to(device, non_blocking=True)
-                    mb_ult = b_ult[mb].to(device, non_blocking=True)
-                    mb_first = b_first[mb].to(device, non_blocking=True)
+                    mb = perm_gpu[start : start + mb_size]
+                    mb_obs = g_obs[mb]
+                    mb_act = g_act[mb]
+                    mb_old_logp = g_logp[mb]
+                    mb_adv = g_adv[mb]
+                    mb_ret = g_ret[mb]
+                    mb_old_val = g_val[mb]
+                    mb_ult = g_ult[mb]
+                    mb_first = g_first[mb]
 
                     mb_adv = (mb_adv - mb_adv.mean()) / (mb_adv.std() + 1e-8)
 
                     optimizer.zero_grad(set_to_none=True)
                     with torch.amp.autocast(device.type, dtype=amp_dtype, enabled=use_amp):
+                        fwd_outs = opt_net(mb_obs) if (args.compile and mb_obs.shape[0] == args.minibatch_size) else net.forward_flat(mb_obs)
                         _, new_logp, entropy, new_val = net.get_action_and_value(
-                            mb_obs, ult_ready=mb_ult, is_first_turn=mb_first, actions=mb_act
+                            mb_obs, ult_ready=mb_ult, is_first_turn=mb_first, actions=mb_act, fwd_outs=fwd_outs
                         )
                         log_ratio = new_logp - mb_old_logp
                         ratio = log_ratio.exp()
@@ -488,8 +521,10 @@ def main():
                         loss = pg_loss + args.vf_coef * v_loss - args.ent_coef * ent_loss
 
                         kl_val = 0.0
-                        if kl_w > 0 and bc_ref is not None:
-                            kl_t = compute_kl_to_ref(net, bc_ref, mb_obs)
+                        if ref_m is not None:
+                            kl_t = compute_kl_from_outs(
+                                fwd_outs, ref_m[mb], ref_b[mb], ref_d[mb], ref_f[mb], ref_u[mb]
+                            )
                             loss = loss + kl_w * kl_t
                             kl_val = kl_t.item()
 
@@ -515,12 +550,20 @@ def main():
             lg_wr = (sum(recent_league_wr) / len(recent_league_wr) * 100) if recent_league_wr else 0.0
             sp_wr = (sum(recent_sp_wr) / len(recent_sp_wr) * 100) if recent_sp_wr else 0.0
             ep_len = (sum(recent_ep_len) / len(recent_ep_len)) if recent_ep_len else 0.0
+            if recent_mastery:
+                nm = len(recent_mastery)
+                ml = sum(1 for x in recent_mastery if x == 0) * 100 // nm
+                ms = sum(1 for x in recent_mastery if x == 1) * 100 // nm
+                mi = 100 - ml - ms
+                mast_s = f" L{ml:2d}/S{ms:2d}/I{mi:2d}"
+            else:
+                mast_s = ""
             tag = "JS " if use_js_turn else "CPP"
 
             print(
                 f"[{tag} {update:5d}/{num_updates}] step={global_step:9,d} sps={sps:5d} "
                 f"(roll={t_roll:.2f}s opt={t_opt:.2f}s) | "
-                f"gen34_wr={lg_wr:5.1f}% sp_wr={sp_wr:5.1f}% len={ep_len:5.1f} | "
+                f"gen34_wr={lg_wr:5.1f}% sp_wr={sp_wr:5.1f}% len={ep_len:5.1f}{mast_s} | "
                 f"pg={np.mean(pg_losses):+.3f} vf={np.mean(v_losses):.3f} "
                 f"ent={np.mean(ent_losses):.2f} clip={np.mean(clip_fracs):.2f} kl={kl_w:.4f} shp={shaping_w:.2f}",
                 flush=True,

@@ -463,8 +463,11 @@ class RicochetNet(nn.Module):
         is_first_turn: Optional[torch.Tensor] = None,
         actions: Optional[torch.Tensor] = None,
         deterministic: bool = False,
+        fwd_outs: Optional[Tuple[torch.Tensor, ...]] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        move_l, bin_l, delta_m, fire_l, ult_l, mast_l, val = self.forward_flat(obs_flat)
+        move_l, bin_l, delta_m, fire_l, ult_l, mast_l, val = (
+            fwd_outs if fwd_outs is not None else self.forward_flat(obs_flat)
+        )
 
         if ult_ready is None:
             ult_ready = obs_flat[:, 12] > 0.5
