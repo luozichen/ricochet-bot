@@ -49,7 +49,8 @@ const materialData = Object.fromEntries(
 const engBundle =
   "const materialData=" + JSON.stringify(materialData) + ";\n" +
   "const sound = { play() {} };\n" +
-  ["arena.js", "engine.js", "icons.js", "surfaces.js", "draw.js"].map(readEng).join("\n");
+  ["i18n.js", "arena.js", "engine.js", "icons.js", "surfaces.js", "draw.js"].map(readEng).join("\n") +
+  "\nif (typeof lang !== 'undefined') lang = 'en';\n";
 
 const safeJson = JSON.stringify(pack).replaceAll("<", "\\u003c");
 const { nnWins, oppWins, draws } = pack.summary;
