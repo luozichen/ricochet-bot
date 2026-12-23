@@ -37,8 +37,14 @@ def pack_weights(state_dict: Dict[str, torch.Tensor], quant: str) -> Tuple[List[
         arr = tensor.detach().cpu().float().contiguous().numpy()
         numel = int(arr.size)
 
-        # Per-row symmetric int8 for >=2D matrices (stolen from parameter-golf/train_gpt.py!)
-        if quant == "int8" and arr.ndim >= 2 and arr.shape[0] > 1:
+        # Per-row symmetric int8 for large hidden >=2D matrices; keep small/sensitive layers
+        # (convs, input projections, FiLM, output heads) in exact fp32 for ultra-low logit drift!
+        is_sensitive = (
+            numel < 65536
+            or name.startswith(("conv", "ent_in", "sc_fc", "sc_film", "sp_tok", "sc_tok"))
+            or "_head." in name
+        )
+        if quant == "int8" and arr.ndim >= 2 and arr.shape[0] > 1 and not is_sensitive:
             rows = arr.shape[0]
             cols = numel // rows
             mat = arr.reshape(rows, cols)
@@ -197,10 +203,20 @@ function _rlAddRelu(a, b) {
 function _rlLinear(x, inDim, outDim, W, B, xOff) {
   const off = xOff || 0;
   const out = new Float32Array(outDim);
+  const n4 = inDim & ~3;
   for (let o = 0; o < outDim; o++) {
-    let acc = B ? B[o] : 0;
+    let a0 = B ? B[o] : 0, a1 = 0, a2 = 0, a3 = 0;
     const wOff = o * inDim;
-    for (let i = 0; i < inDim; i++) acc += x[off + i] * W[wOff + i];
+    let i = 0;
+    for (; i < n4; i += 4) {
+      const xi = off + i, wi = wOff + i;
+      a0 += x[xi] * W[wi];
+      a1 += x[xi + 1] * W[wi + 1];
+      a2 += x[xi + 2] * W[wi + 2];
+      a3 += x[xi + 3] * W[wi + 3];
+    }
+    let acc = a0 + a1 + a2 + a3;
+    for (; i < inDim; i++) acc += x[off + i] * W[wOff + i];
     out[o] = acc;
   }
   return out;
@@ -236,10 +252,40 @@ function _rlSoftcapInplace(x, cap) {
   return x;
 }
 
+function _rlAdaptiveAvgPool2d(inp, C, H, W, outH, outW) {
+  const out = new Float32Array(C * outH * outW);
+  const inHW = H * W;
+  const outHW = outH * outW;
+  for (let c = 0; c < C; c++) {
+    const cIn = c * inHW;
+    const cOut = c * outHW;
+    for (let oy = 0; oy < outH; oy++) {
+      const y0 = Math.floor((oy * H) / outH);
+      const y1 = Math.ceil(((oy + 1) * H) / outH);
+      for (let ox = 0; ox < outW; ox++) {
+        const x0 = Math.floor((ox * W) / outW);
+        const x1 = Math.ceil(((ox + 1) * W) / outW);
+        let sum = 0, cnt = 0;
+        for (let y = y0; y < y1; y++) {
+          const row = cIn + y * W;
+          for (let x = x0; x < x1; x++) {
+            sum += inp[row + x];
+            cnt++;
+          }
+        }
+        out[cOut + oy * outW + ox] = cnt > 0 ? sum / cnt : 0;
+      }
+    }
+  }
+  return out;
+}
+
 function _rlPGTransformerBlock(x, x0, T, D, H, mlpMult, mask, prefix) {
   const Dh = (D / H) | 0;
   const scale = 1.0 / Math.sqrt(Dh);
   const W = _RL_W;
+  const isSwiglu = _RL_CFG.mlp_act === "swiglu";
+  const isParallel = !!_RL_CFG.parallel_resid;
 
   const qW = W[prefix + ".q_proj.weight"];
   const kW = W[prefix + ".k_proj.weight"];
@@ -251,7 +297,9 @@ function _rlPGTransformerBlock(x, x0, T, D, H, mlpMult, mask, prefix) {
   const mlpScale = W[prefix + ".mlp_scale"];
   const residMix = W[prefix + ".resid_mix"];
   const ff1W = W[prefix + ".ff1.weight"];
+  const ffGateW = isSwiglu ? W[prefix + ".ff_gate.weight"] : null;
   const ff2W = W[prefix + ".ff2.weight"];
+  const hidden = (ff1W.length / D) | 0;
 
   const mixed = new Float32Array(T * D);
   const Hbuf = new Float32Array(T * D);
@@ -286,7 +334,6 @@ function _rlPGTransformerBlock(x, x0, T, D, H, mlpMult, mask, prefix) {
   const scores = new Float32Array(T);
   const attnOut = new Float32Array(D);
   const nextX = new Float32Array(T * D);
-  const hidden = D * mlpMult;
 
   for (let t = 0; t < T; t++) {
     if (mask[t] < 0.5) continue;
@@ -329,8 +376,25 @@ function _rlPGTransformerBlock(x, x0, T, D, H, mlpMult, mask, prefix) {
     const proj = _rlLinear(attnOut, D, D, oW, null, 0);
     for (let j = 0; j < D; j++) nextX[base + j] = mixed[base + j] + attnScale[j] * proj[j];
 
-    const h2 = _rlRMSNorm(nextX, D, base);
-    const f1 = _rlReluSqInplace(_rlLinear(h2, D, hidden, ff1W, null, 0));
+    let mlpIn, mlpOff;
+    if (isParallel) {
+      mlpIn = Hbuf;
+      mlpOff = base;
+    } else {
+      mlpIn = _rlRMSNorm(nextX, D, base);
+      mlpOff = 0;
+    }
+    let f1;
+    if (isSwiglu) {
+      f1 = _rlLinear(mlpIn, D, hidden, ff1W, null, mlpOff);
+      const fg = _rlLinear(mlpIn, D, hidden, ffGateW, null, mlpOff);
+      for (let j = 0; j < hidden; j++) {
+        const gv = fg[j];
+        f1[j] *= gv / (1.0 + Math.exp(-gv));
+      }
+    } else {
+      f1 = _rlReluSqInplace(_rlLinear(mlpIn, D, hidden, ff1W, null, mlpOff));
+    }
     const f2 = _rlLinear(f1, hidden, D, ff2W, null, 0);
     for (let j = 0; j < D; j++) nextX[base + j] += mlpScale[j] * f2[j];
   }
@@ -346,36 +410,101 @@ function _rlForward(obsBuf) {
   const EM = _RL_CFG.entity_mlp_mult;
   const TD = _RL_CFG.trunk_dim;
   const TB = _RL_CFG.trunk_blocks;
-  const TM = _RL_CFG.trunk_mlp_mult;
   const CAP = _RL_CFG.logit_softcap;
-  const T = RL_SPEC.MAX_ENT;
+  const isSwiglu = _RL_CFG.mlp_act === "swiglu";
+  const maxEnt = _RL_CFG.max_ent_tokens || RL_SPEC.MAX_ENT;
+  const useSp = !!_RL_CFG.spatial_tokens;
+  const spG = _RL_CFG.spatial_grid || 4;
+  const nSp = useSp ? spG * spG : 0;
+  const useSc = !!_RL_CFG.scalar_token;
+  const nSc = useSc ? 1 : 0;
+  const nAq = _RL_CFG.action_queries === "policy" ? 2 : (_RL_CFG.action_queries === true ? 3 : 0);
+  const T = maxEnt + nSp + nSc + nAq;
 
   const scalars = obsBuf.subarray(RL_SPEC.OFF_SCALAR, RL_SPEC.OFF_GRID);
   const grid = obsBuf.subarray(RL_SPEC.OFF_GRID, RL_SPEC.OFF_ENT);
   const entities = obsBuf.subarray(RL_SPEC.OFF_ENT, RL_SPEC.OFF_MASK);
-  const mask = obsBuf.subarray(RL_SPEC.OFF_MASK, RL_SPEC.TOTAL_FLOATS);
+  const entMask = obsBuf.subarray(RL_SPEC.OFF_MASK, RL_SPEC.TOTAL_FLOATS);
 
   // 1. Spatial CNN
   let g = _rlReluInplace(_rlConv2d3x3(grid, 10, 24, 24, W["conv1.weight"], W["conv1.bias"], C, 2, 1));
   g = _rlReluInplace(_rlConv2d3x3(g, C, 12, 12, W["conv2.weight"], W["conv2.bias"], C * 2, 2, 1));
   const g2b = _rlConv2d3x3(g, C * 2, 6, 6, W["conv2b.weight"], W["conv2b.bias"], C * 2, 1, 1);
-  g = _rlAddRelu(g, g2b);
-  g = _rlReluInplace(_rlConv2d3x3(g, C * 2, 6, 6, W["conv3.weight"], W["conv3.bias"], C * 4, 2, 1));
-  const g3b = _rlConv2d3x3(g, C * 4, 3, 3, W["conv3b.weight"], W["conv3b.bias"], C * 4, 1, 1);
-  g = _rlAddRelu(g, g3b);
-  const gFeat = _rlReluInplace(_rlRMSNorm(_rlLinear(g, C * 4 * 9, 384, W["spatial_fc.weight"], W["spatial_fc.bias"], 0), 384, 0));
+  const g6 = _rlAddRelu(g, g2b);
+  let g3 = _rlReluInplace(_rlConv2d3x3(g6, C * 2, 6, 6, W["conv3.weight"], W["conv3.bias"], C * 4, 2, 1));
+  const g3b = _rlConv2d3x3(g3, C * 4, 3, 3, W["conv3b.weight"], W["conv3b.bias"], C * 4, 1, 1);
+  g3 = _rlAddRelu(g3, g3b);
+  const gFeat = _rlReluInplace(_rlRMSNorm(_rlLinear(g3, C * 4 * 9, 384, W["spatial_fc.weight"], W["spatial_fc.bias"], 0), 384, 0));
 
-  // 2. U-Net Gated Entity Transformer
+  // 2. Scalars (needed before Transformer for scalar_token & scalar_film)
+  const sc1 = _rlReluSqInplace(_rlRMSNorm(_rlLinear(scalars, RL_SPEC.SCALAR_DIM, 256, W["sc_fc1.weight"], W["sc_fc1.bias"], 0), 256, 0));
+  const sFeat = _rlReluInplace(_rlRMSNorm(_rlLinear(sc1, 256, 256, W["sc_fc2.weight"], W["sc_fc2.bias"], 0), 256, 0));
+
+  // 3. Build unified token sequence [Active Entities | Spatial | Scalar | Policy Queries]
   let e = new Float32Array(T * ED);
+  const mask = new Float32Array(T);
   let validCount = 0;
-  for (let t = 0; t < T; t++) {
-    if (mask[t] < 0.5) continue;
-    validCount++;
-    const lin = _rlLinear(entities, RL_SPEC.ENT_DIM, ED, W["ent_in.weight"], W["ent_in.bias"], t * RL_SPEC.ENT_DIM);
-    const rn = _rlRMSNorm(lin, ED, 0);
-    e.set(rn, t * ED);
+  let tokCursor = 0;
+
+  for (let t = 0; t < maxEnt; t++) {
+    const m = entMask[t];
+    mask[tokCursor] = m;
+    if (m >= 0.5) {
+      validCount++;
+      const lin = _rlLinear(entities, RL_SPEC.ENT_DIM, ED, W["ent_in.weight"], W["ent_in.bias"], t * RL_SPEC.ENT_DIM);
+      const rn = _rlRMSNorm(lin, ED, 0);
+      e.set(rn, tokCursor * ED);
+    }
+    tokCursor++;
   }
-  const e0 = e;
+
+  if (useSp) {
+    const gSp = spG !== 6 ? _rlAdaptiveAvgPool2d(g6, C * 2, 6, 6, spG, spG) : g6;
+    const spW = W["sp_tok_proj.weight"], spB = W["sp_tok_proj.bias"], spPos = W["sp_pos_emb"];
+    const cellBuf = new Float32Array(C * 2);
+    for (let sIdx = 0; sIdx < nSp; sIdx++) {
+      for (let ch = 0; ch < C * 2; ch++) cellBuf[ch] = gSp[ch * nSp + sIdx];
+      const proj = _rlLinear(cellBuf, C * 2, ED, spW, spB, 0);
+      const posOff = sIdx * ED;
+      for (let j = 0; j < ED; j++) proj[j] += spPos[posOff + j];
+      _rlRMSNormInplace(proj, ED, 0);
+      e.set(proj, tokCursor * ED);
+      mask[tokCursor] = 1.0;
+      validCount++;
+      tokCursor++;
+    }
+  }
+
+  if (useSc) {
+    const scTok = _rlRMSNorm(_rlLinear(sFeat, 256, ED, W["sc_tok_proj.weight"], W["sc_tok_proj.bias"], 0), ED, 0);
+    e.set(scTok, tokCursor * ED);
+    mask[tokCursor] = 1.0;
+    validCount++;
+    tokCursor++;
+  }
+
+  if (nAq > 0) {
+    const aqEmb = W["act_q_emb"];
+    for (let q = 0; q < nAq; q++) {
+      const qTok = _rlRMSNorm(aqEmb, ED, q * ED);
+      e.set(qTok, tokCursor * ED);
+      mask[tokCursor] = 1.0;
+      validCount++;
+      tokCursor++;
+    }
+  }
+
+  // Optional Layer-0 Scalar FiLM Conditioning
+  if (_RL_CFG.scalar_film && W["sc_film.weight"]) {
+    const film = _rlLinear(sFeat, 256, ED * 2, W["sc_film.weight"], W["sc_film.bias"], 0);
+    for (let t = 0; t < T; t++) {
+      if (mask[t] < 0.5) continue;
+      const base = t * ED;
+      for (let j = 0; j < ED; j++) e[base + j] = e[base + j] * (1.0 + film[j]) + film[ED + j];
+    }
+  }
+
+  const e0 = new Float32Array(e);
   const numEnc = (EL / 2) | 0;
   const numDec = EL - numEnc;
   const skipW = W["skip_weights"];
@@ -448,10 +577,6 @@ function _rlForward(obsBuf) {
   }
   const eFeat = _rlReluInplace(_rlRMSNorm(_rlLinear(eCat, ED * 5, 384, W["ent_out.weight"], W["ent_out.bias"], 0), 384, 0));
 
-  // 3. Scalars
-  const sc1 = _rlReluSqInplace(_rlRMSNorm(_rlLinear(scalars, RL_SPEC.SCALAR_DIM, 256, W["sc_fc1.weight"], W["sc_fc1.bias"], 0), 256, 0));
-  const sFeat = _rlReluInplace(_rlRMSNorm(_rlLinear(sc1, 256, 256, W["sc_fc2.weight"], W["sc_fc2.bias"], 0), 256, 0));
-
   // 4. Fusion trunk
   const fused = new Float32Array(1024);
   fused.set(gFeat, 0);
@@ -459,29 +584,59 @@ function _rlForward(obsBuf) {
   fused.set(sFeat, 768);
   let h = _rlRMSNorm(_rlLinear(fused, 1024, TD, W["fuse_fc.weight"], W["fuse_fc.bias"], 0), TD, 0);
   const h0 = new Float32Array(h);
-  const tHidden = TD * TM;
   for (let b = 0; b < TB; b++) {
     const pfx = "trunk_blocks." + b;
     const rm = W[pfx + ".resid_mix"];
     const sc = W[pfx + ".scale"];
+    const fc1W = W[pfx + ".fc1.weight"];
+    const fc2W = W[pfx + ".fc2.weight"];
+    const tHidden = (fc1W.length / TD) | 0;
     const mixed = new Float32Array(TD);
     for (let j = 0; j < TD; j++) mixed[j] = rm[j] * h[j] + rm[TD + j] * h0[j];
     const hn = _rlRMSNorm(mixed, TD, 0);
-    const f1 = _rlReluSqInplace(_rlLinear(hn, TD, tHidden, W[pfx + ".fc1.weight"], null, 0));
-    const f2 = _rlLinear(f1, tHidden, TD, W[pfx + ".fc2.weight"], null, 0);
+    let f1;
+    if (isSwiglu) {
+      f1 = _rlLinear(hn, TD, tHidden, fc1W, null, 0);
+      const fg = _rlLinear(hn, TD, tHidden, W[pfx + ".fc_gate.weight"], null, 0);
+      for (let j = 0; j < tHidden; j++) {
+        const gv = fg[j];
+        f1[j] *= gv / (1.0 + Math.exp(-gv));
+      }
+    } else {
+      f1 = _rlReluSqInplace(_rlLinear(hn, TD, tHidden, fc1W, null, 0));
+    }
+    const f2 = _rlLinear(f1, tHidden, TD, fc2W, null, 0);
     for (let j = 0; j < TD; j++) mixed[j] += sc[j] * f2[j];
     h = mixed;
   }
   h = _rlRMSNorm(h, TD, 0);
 
+  let hMv = h, hAm = h, hVl = h;
+  if (nAq > 0) {
+    const aqBase = (T - nAq) * ED;
+    const dMv = _rlLinear(e, ED, TD, W["act_q_move_proj.weight"], null, aqBase);
+    const dAm = _rlLinear(e, ED, TD, W["act_q_aim_proj.weight"], null, aqBase + ED);
+    hMv = new Float32Array(TD);
+    hAm = new Float32Array(TD);
+    for (let j = 0; j < TD; j++) { hMv[j] = h[j] + dMv[j]; hAm[j] = h[j] + dAm[j]; }
+    _rlRMSNormInplace(hMv, TD, 0);
+    _rlRMSNormInplace(hAm, TD, 0);
+    if (nAq === 3 && W["act_q_val_proj.weight"]) {
+      const dVl = _rlLinear(e, ED, TD, W["act_q_val_proj.weight"], null, aqBase + 2 * ED);
+      hVl = new Float32Array(TD);
+      for (let j = 0; j < TD; j++) hVl[j] = h[j] + dVl[j];
+      _rlRMSNormInplace(hVl, TD, 0);
+    }
+  }
+
   // 5. Heads (with logit softcap)
-  const moveLogits = _rlSoftcapInplace(_rlLinear(h, TD, _RL_CFG.num_move, W["move_head.weight"], W["move_head.bias"], 0), CAP);
-  const aimBinLogits = _rlSoftcapInplace(_rlLinear(h, TD, _RL_CFG.num_aim_bins, W["aim_bin_head.weight"], W["aim_bin_head.bias"], 0), CAP);
-  const aimDeltaRaw = _rlLinear(h, TD, _RL_CFG.num_aim_bins, W["aim_delta_head.weight"], W["aim_delta_head.bias"], 0);
-  const fireLogits = _rlSoftcapInplace(_rlLinear(h, TD, 2, W["fire_head.weight"], W["fire_head.bias"], 0), CAP);
-  const ultLogits = _rlSoftcapInplace(_rlLinear(h, TD, 2, W["ult_head.weight"], W["ult_head.bias"], 0), CAP);
+  const moveLogits = _rlSoftcapInplace(_rlLinear(hMv, TD, _RL_CFG.num_move, W["move_head.weight"], W["move_head.bias"], 0), CAP);
+  const aimBinLogits = _rlSoftcapInplace(_rlLinear(hAm, TD, _RL_CFG.num_aim_bins, W["aim_bin_head.weight"], W["aim_bin_head.bias"], 0), CAP);
+  const aimDeltaRaw = _rlLinear(hAm, TD, _RL_CFG.num_aim_bins, W["aim_delta_head.weight"], W["aim_delta_head.bias"], 0);
+  const fireLogits = _rlSoftcapInplace(_rlLinear(hAm, TD, 2, W["fire_head.weight"], W["fire_head.bias"], 0), CAP);
+  const ultLogits = _rlSoftcapInplace(_rlLinear(hMv, TD, 2, W["ult_head.weight"], W["ult_head.bias"], 0), CAP);
   const masteryLogits = _rlSoftcapInplace(_rlLinear(h, TD, _RL_CFG.num_mastery, W["mastery_head.weight"], W["mastery_head.bias"], 0), CAP);
-  const value = _rlLinear(h, TD, 1, W["value_head.weight"], W["value_head.bias"], 0)[0];
+  const value = _rlLinear(hVl, TD, 1, W["value_head.weight"], W["value_head.bias"], 0)[0];
 
   return { moveLogits, aimBinLogits, aimDeltaRaw, fireLogits, ultLogits, masteryLogits, value };
 }
