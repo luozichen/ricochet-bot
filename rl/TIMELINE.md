@@ -136,13 +136,18 @@ Paused `ppo_v2_large` to systematically crush pretraining `val_loss` on the exac
     - **`v4_b3_06` (`9.87M`, Policy-Only `[MOVE_Q,AIM_Q]` + `bs=2048` + `mLR=0.03` + `compile`/SDPA/prefetch)**: **`PolLoss 1.8664` (#1 POLICY SOTA!)** — `43.7s/ep` (`4.1×` faster than `v4_001`), **`Move 53.0%`, `Bin 91.8%`, `Ang 1.44°`, `Fire 98.0%`**; total `ValLoss` (`2.5236`) held back solely by `ValMSE` memorization (`1.300`) & trunk `PR` collapse (`3.2`) because `act_q` bypassed the trunk leaving `h` dedicated to `value_head`.
     - **`v4_b3_04` (`5.78M`, `3L d=256` + sleek `2L 384` trunk, uncompiled)**: **`2.4983`** (`PolLoss 1.9968`, `99s/ep`, `PR 36.9`) — beat uncompiled `9.60M` `v4_b3_01` (`2.5085`) on every metric with 40% fewer params.
     - **Dropped**: `v4_b3_02` (`GeoBias v1`, `2.5285`, `+10s/ep` overhead at `9.6M`).
-- **Next Objectives (Batch 4 → v4 Recursive Pretrain & RL)**:
-  1. **Run `RicochetBench v4` Batch 4 (`600s` each, ALL `compile + SDPA + prefetch`, GPU 1)**:
-     - `v4_b4_01`: Clean `9.60M` (`v4_b3_05`) at `bs=2048 + mLR=0.03` (isolates large-batch scaling).
-     - `v4_b4_06`: `v4_b4_01` + **Detached Value Probe (`val_detach=True`)** (isolates anti-`ValMSE`-memorization fix on clean `9.60M`).
-     - `v4_b4_02`: `v4_b4_06` + **Zero-Init `[MOVE_Q, AIM_Q]`** (fixes `PR` collapse + `ValMSE` explosion while keeping `53%+` Move / `1.44°` Ang).
-     - `v4_b4_03`: Compiled `5.78M` Wide-Shallow (`3L d=256`, `2L 384` trunk) + `[MOVE_Q, AIM_Q]` + `val_detach=True` (`~28s/ep` Pareto speedster).
-     - `v4_b4_04`: Deeper **6L Entity-Attention Transformer** (`6L d=256` U-Net + sleek `2L 384` trunk, `~8.7M`) + `[MOVE_Q, AIM_Q]` + `val_detach=True`.
-     - `v4_b4_05`: `v4_b4_02` + **High-Res `6×6` Spatial Tokens (`71` toks)** under SDPA + `torch.compile`.
+  - **Completed `RicochetBench v4` Batch 4 — Detached Value Probe, Zero-Init Queries, Depth & `6×6` Spatial (`v4_b4_01`–`v4_b4_06`, `600.0s` each, ALL `compile + SDPA + prefetch`, `bs=2048`, `mLR=0.03`, GPU 1, 2026-12-23)**:
+    - **Detached Value Probe (`v4_b4_01 → v4_b4_06`)**: **`2.4829 → 2.3155` (`-0.1674` ValLoss)** AND **`PolLoss 1.8969 → 1.8460` (`-0.0509`)** — stopping `value_head` memorization gradients freed 100% of the trunk for policy (`PR 39.9`, `ValMSE` frozen flat at `0.939`).
+    - **`v4_b4_02` (`9.87M`, Active-32 + Zero-Init `[MOVE_Q, AIM_Q]` + `val_detach`)**: **`2.2775` (#1 ALL-TIME SOTA!)**, **`PolLoss 1.8024`**, **`Move 53.5%`, `Bin 92.3%`, `Ang 1.36°`, `PR 35.4`, `42s/ep`** (`-0.2405` ValLoss & `-0.2691` PolLoss vs `600s` Batch 2 control `v4_b2_01`!).
+    - **`v4_b4_03` (`5.98M`, `3L d=256` + `2L 384` trunk + Zero-Init `[MOVE_Q, AIM_Q]` + `val_detach`)**: **`2.2863`**, **`PolLoss 1.8089`**, **`28.9s/ep` (`6.2×` faster than `v4_001`)**, **`#1 Bin 92.6%`, `#1 Ang 1.34°`, `Fire 98.2%`** with 40% fewer params.
+    - **Dropped**: `v4_b4_05` (`6×6` spatial tokens, `2.3232`, `PR 21.3`); `v4_b4_04` (`6L d=256`, `2.3043`, slower at `56s/ep`).
+- **Next Objectives (Batch 5 Final Arch Polish → v4 Recursive Pretrain & RL)**:
+  1. **Run `RicochetBench v4` Batch 5 (`600s` each, ALL `compile + SDPA + prefetch`, GPU 1)**:
+     - `v4_b5_01`: Sleek-Trunk `4L d=256` U-Net + `2L 384` trunk (`~6.9M` sweet spot between `b4_02` & `b4_03`).
+     - `v4_b5_02`: 4 Specialized Policy Queries `[MOVE_Q, AIM_Q, FIRE_Q, ULT_Q]` (`53` toks, zero-init) on `v4_b4_02`.
+     - `v4_b5_03`: `bs=1024 + mLR=0.02` on `v4_b4_02` (steps vs epochs with `val_detach`).
+     - `v4_b5_04`: Faster EMA (`0.995`) + `mLR=0.04` + `mWD=0.003` on `v4_b4_02` (`bs=2048`).
+     - `v4_b5_05`: Wide `4L d=320` Transformer (`10` heads) + sleek `2L 384` trunk (`~9.8M`, shifting params from MLP trunk → Transformer width).
+     - `v4_b5_06`: Zero-Init Scalar FiLM Conditioning (`s_feat → (gamma, beta)`) on all 51 tokens of `v4_b4_02`.
   2. Promote the winning v4 architecture into `rl/models/net.py` + `rl/eval/export_js.py`, collect **`~1M` winning `ppo_v3_large/best.pt` frames under `v2.2.0`** (`bc_v220_ppov3_wins.bin`), and pretrain on the full `~2.7M`-frame recursive `v2.2.0` mix.
   3. Launch Stage 2 `v2.2.0` RL (`ppo_v4`) on our verified bit-exact `v2.2.0` C++ OpenMP engine (with small permanent KL + diverse-league anchor to prevent late-RL drift!).

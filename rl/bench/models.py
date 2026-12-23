@@ -316,6 +316,7 @@ class RicochetArchV3(nn.Module):
         action_queries: bool | str = False,
         act_q_zero_init: bool = False,
         val_detach: bool = False,
+        scalar_film: bool = False,
         moe_trunk: bool = False,
         use_sdpa: bool = False,
         qk_gain_init: float = 2.5,
@@ -329,6 +330,7 @@ class RicochetArchV3(nn.Module):
         self.trunk_dropout = trunk_dropout
         self.val_dropout = val_dropout
         self.val_detach = val_detach
+        self.scalar_film = scalar_film
         self.joint_heads = joint_heads
         self.value_resid = value_resid
         self.cross_pool = cross_pool
@@ -337,7 +339,10 @@ class RicochetArchV3(nn.Module):
         self.max_ent_tokens = max_ent_tokens
         self.action_queries = action_queries
         self.act_q_zero_init = act_q_zero_init
-        self.num_act_q = 3 if action_queries is True else (2 if action_queries == "policy" else 0)
+        self.num_act_q = (
+            4 if action_queries == "policy4"
+            else (3 if action_queries is True else (2 if action_queries == "policy" else 0))
+        )
         self.moe_trunk = moe_trunk
         self.use_sdpa = use_sdpa
         self.logit_softcap = logit_softcap
@@ -377,6 +382,11 @@ class RicochetArchV3(nn.Module):
             self.sc_tok_proj = nn.Linear(256, d_model)
         else:
             self.sc_tok_proj = None
+        if scalar_film:
+            self.sc_film = nn.Linear(256, d_model * 2, bias=True)
+            self.sc_film._zero_init = True
+        else:
+            self.sc_film = None
 
         # 3. U-Net Gated Transformer
         self.ent_in = nn.Linear(ENT_DIM, d_model)
@@ -424,19 +434,28 @@ class RicochetArchV3(nn.Module):
 
         if self.num_act_q > 0:
             # Dedicated learnable action query tokens:
-            #   True     -> 3 tokens [MOVE_Q, AIM_Q, VAL_Q]
-            #   "policy" -> 2 tokens [MOVE_Q, AIM_Q] (shared regularized value head on trunk h)
+            #   True      -> 3 tokens [MOVE_Q, AIM_Q, VAL_Q]
+            #   "policy"  -> 2 tokens [MOVE_Q, AIM_Q] (shared regularized value head on trunk h)
+            #   "policy4" -> 4 tokens [MOVE_Q, AIM_Q, FIRE_Q, ULT_Q]
             self.act_q_emb = nn.Parameter(torch.randn(1, self.num_act_q, d_model) * 0.02)
             self.act_q_move_proj = nn.Linear(d_model, trunk_dim, bias=False)
             self.act_q_aim_proj = nn.Linear(d_model, trunk_dim, bias=False)
+            self.act_q_fire_proj = nn.Linear(d_model, trunk_dim, bias=False) if self.num_act_q == 4 else None
+            self.act_q_ult_proj = nn.Linear(d_model, trunk_dim, bias=False) if self.num_act_q == 4 else None
             if act_q_zero_init:
                 self.act_q_move_proj._zero_init = True
                 self.act_q_aim_proj._zero_init = True
+                if self.act_q_fire_proj is not None:
+                    self.act_q_fire_proj._zero_init = True
+                if self.act_q_ult_proj is not None:
+                    self.act_q_ult_proj._zero_init = True
             self.act_q_val_proj = nn.Linear(d_model, trunk_dim, bias=False) if self.num_act_q == 3 else None
         else:
             self.act_q_emb = None
             self.act_q_move_proj = None
             self.act_q_aim_proj = None
+            self.act_q_fire_proj = None
+            self.act_q_ult_proj = None
             self.act_q_val_proj = None
 
         if cross_pool:
@@ -550,6 +569,9 @@ class RicochetArchV3(nn.Module):
 
         e = torch.cat(toks, dim=1) if len(toks) > 1 else toks[0]
         full_mask = torch.cat(masks, dim=1) if len(masks) > 1 else masks[0]
+        if self.sc_film is not None:
+            gamma, beta = self.sc_film(s_feat).chunk(2, dim=-1)
+            e = (e * (1.0 + gamma.unsqueeze(1)) + beta.unsqueeze(1)) * full_mask.unsqueeze(-1)
         e0 = e
 
         geo_b_all = None
@@ -624,10 +646,14 @@ class RicochetArchV3(nn.Module):
         if self.num_act_q > 0 and aq_out is not None:
             h_mv = rms_norm(h + self.act_q_move_proj(aq_out[:, 0, :]))
             h_am = rms_norm(h + self.act_q_aim_proj(aq_out[:, 1, :]))
+            h_fr = rms_norm(h + self.act_q_fire_proj(aq_out[:, 2, :])) if self.act_q_fire_proj is not None else h_am
+            h_ul = rms_norm(h + self.act_q_ult_proj(aq_out[:, 3, :])) if self.act_q_ult_proj is not None else h_mv
             h_vl = rms_norm(h + self.act_q_val_proj(aq_out[:, 2, :])) if self.act_q_val_proj is not None else h
         else:
             h_mv = h
             h_am = h
+            h_fr = h
+            h_ul = h
             h_vl = h
         h_val_in = h_vl.detach() if self.val_detach else h_vl
         h_val = F.dropout(h_val_in, p=self.val_dropout, training=self.training) if self.val_dropout > 0.0 else h_val_in
@@ -645,8 +671,8 @@ class RicochetArchV3(nn.Module):
         else:
             aim_logits = self._softcap(self.aim_bin_head(h_am))
             aim_delta = torch.tanh(self.aim_delta_head(h_am))
-            fire_logits = self._softcap(self.fire_head(h_am))
-            ult_logits = self._softcap(self.ult_head(h_mv))
+            fire_logits = self._softcap(self.fire_head(h_fr))
+            ult_logits = self._softcap(self.ult_head(h_ul))
 
         outs = (
             move_logits,
@@ -857,4 +883,34 @@ def build_bench_model(model_id: str, use_sdpa: bool = False) -> Tuple[nn.Module,
             parallel_resid=True, max_ent_tokens=32, action_queries="policy",
             act_q_zero_init=True, val_detach=True, val_dropout=0.25, use_sdpa=use_sdpa,
         ), "High-Res 6x6 Spatial (71 toks) + Zero-Init [MOVE_Q,AIM_Q] + Detached Value Probe (9.87M)"
+    # === RicochetBench v4 Batch 5: Final Arch & Hparam Polish on v4_b4_02 / v4_b4_03 ===
+    if model_id == "v4_b5_01":
+        return RicochetArchV3(
+            cnn_base=48, d_model=256, num_heads=8, num_layers=4, mlp_mult=3.0,
+            trunk_dim=384, trunk_blocks=2, spatial_tokens=True, spatial_grid=4,
+            scalar_token=True, mlp_act="swiglu", parallel_resid=True,
+            max_ent_tokens=32, action_queries="policy", act_q_zero_init=True,
+            val_detach=True, val_dropout=0.25, use_sdpa=use_sdpa,
+        ), "Sleek-Trunk 4L d=256 U-Net + 2L 384 trunk (~6.8M) + Zero-Init [MOVE_Q,AIM_Q] + val_detach"
+    if model_id == "v4_b5_02":
+        return RicochetArchV3(
+            spatial_tokens=True, spatial_grid=4, scalar_token=True, mlp_act="swiglu",
+            parallel_resid=True, max_ent_tokens=32, action_queries="policy4",
+            act_q_zero_init=True, val_detach=True, val_dropout=0.25, use_sdpa=use_sdpa,
+        ), "4 Policy Queries [MOVE_Q,AIM_Q,FIRE_Q,ULT_Q] (53 toks, zero-init) + val_detach"
+    if model_id == "v4_b5_05":
+        return RicochetArchV3(
+            cnn_base=48, d_model=320, num_heads=10, num_layers=4, mlp_mult=3.0,
+            trunk_dim=384, trunk_blocks=2, spatial_tokens=True, spatial_grid=4,
+            scalar_token=True, mlp_act="swiglu", parallel_resid=True,
+            max_ent_tokens=32, action_queries="policy", act_q_zero_init=True,
+            val_detach=True, val_dropout=0.25, use_sdpa=use_sdpa,
+        ), "Wide 4L d=320 (10H) U-Net + sleek 2L 384 trunk (~9.5M) + Zero-Init [MOVE_Q,AIM_Q] + val_detach"
+    if model_id == "v4_b5_06":
+        return RicochetArchV3(
+            spatial_tokens=True, spatial_grid=4, scalar_token=True, mlp_act="swiglu",
+            parallel_resid=True, max_ent_tokens=32, action_queries="policy",
+            act_q_zero_init=True, val_detach=True, val_dropout=0.25, scalar_film=True,
+            use_sdpa=use_sdpa,
+        ), "v4_b4_02 + Zero-Init Scalar FiLM Conditioning (s_feat -> gamma,beta on 51 toks)"
     raise ValueError(f"Unknown RicochetBench model_id: {model_id}")

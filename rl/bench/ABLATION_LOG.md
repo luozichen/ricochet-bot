@@ -148,10 +148,29 @@ All 6 runs stopped at **exact `600.0s` pure training time** (compile warmup & va
 2. **Policy-Only Action Queries (`[MOVE_Q, AIM_Q]`) unlocked massive policy gains (`-0.037` to `-0.040` PolLoss)**: `v4_b3_06` hit **`PolLoss 1.8664`, `Move 53.0%`, `Bin 91.8%`, `Ang 1.44°`!**
 3. **Root Cause of `PR` Collapse & `ValMSE` Explosion (`1.300`)**: Because `move_head` and `aim_head` get direct gradients through `aq_out[:, 0/1]` bypassing the 4L trunk `h`, the 3.1M-param trunk `h` becomes dedicated to `value_head` and memorizes the 6k game outcomes (`PR → 1.3–8.9`, `ValMSE → 1.30`). **Fix for Batch 4**: **Detached Value Probe (`val_detach=True`) + zero-init `act_q_*_proj`** — `value_head` reads `dropout(h.detach(), 0.25)` so it physically cannot corrupt `h` or memorize 6k games, keeping `PR > 30` and `ValMSE ~0.82` while preserving the full `-0.040` policy win!
 4. **Drop `GeoBias` (`v4_b3_02`)**: Adds `+10s/ep` and loses `-0.020` `ValLoss` / `-0.024` `PolLoss` at `9.6M`.
-5. **Next Up (`RicochetBench v4` Batch 4, ALL `compile + SDPA + prefetch`, `600s` each on GPU 1)**:
-   - `v4_b4_01`: Clean `9.60M` (`v4_b3_05`) at `bs=2048 + mLR=0.03` (isolates large-batch scaling without Action Queries).
-   - `v4_b4_06`: `v4_b4_01` + **`val_detach=True`** (isolates detached value probe alone on clean `9.60M`).
-   - `v4_b4_02`: `v4_b4_06` + **Zero-Init `[MOVE_Q, AIM_Q]`** (isolates Action Queries with zero `ValMSE`/`PR` confounding).
-   - `v4_b4_03`: Compiled **`5.78M` Wide-Shallow (`3L d=256`, `2L 384` trunk)** + `[MOVE_Q, AIM_Q]` + `val_detach=True` (`~28s/ep` Pareto speedster).
-   - `v4_b4_04`: **6L Deeper Entity-Attention Transformer (`6L d=256` U-Net + sleek `2L 384` trunk, `~8.7M`)** + `[MOVE_Q, AIM_Q]` + `val_detach=True`.
-   - `v4_b4_05`: `v4_b4_02` + **High-Res `6×6` Spatial Tokens (`71` toks)** (re-evaluating `6×6` resolution now that `Active-32 + SDPA + compile` makes it fast).
+
+---
+
+## RicochetBench v4 Batch 4 — Detached Value Probe, Zero-Init Queries, Depth & `6×6` Spatial (`600.0s` / model, `bs=2048`, `mLR=0.03`, ALL `compile + SDPA + prefetch`, GPU 1)
+
+| ID | Description | Params | Toks | Sec/Ep | Steps @ 600s | **ValLoss** | **PolLoss** | Move% | Bin% | Ang° | Fire% | ValMSE | PR | Verdict |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **`v4_b4_02`** 🏆 | **Active-32 + Zero-Init `[MOVE_Q,AIM_Q]` + `val_detach`** | `9.87M` | `51` | `42s` | `11,671` | **`2.2775`** | **`1.8024`** | **`53.5%`** | `92.3%` | `1.36°` | `98.1%` | `0.950` | `35.4` | **NEW ALL-TIME SOTA (`-0.1767` ValLoss / `-0.097` PolLoss vs `b3_05`!)** |
+| **`v4_b4_03`** ⚡ | **Wide-Shallow `3L d=256` + `2L 384` trunk + Zero-Init `[MOVE_Q,AIM_Q]` + `val_detach`** | **`5.98M`** | `51` | **`29s`** | **`16,865`** | **`2.2863`** | **`1.8089`** | `53.2%` | **`92.6%`** | **`1.34°`** | **`98.2%`** | `0.955` | `33.6` | **INSANE PARETO GEM** (`6.2×` faster than `v4_001`, 40% fewer params, #1 Bin & Ang!) |
+| `v4_b4_04` | Deep `6L d=256` U-Net + `2L 384` trunk + Zero-Init `[MOVE_Q,AIM_Q]` + `val_detach` | `8.14M` | `51` | `56s` | `8,703` | `2.3043` | `1.8276` | **`53.5%`** | `92.1%` | `1.41°` | `98.1%` | `0.953` | `30.7` | Strong (still dropping at Ep 11, slower than `4L` in `600s`) |
+| `v4_b4_06` | Clean `9.60M` (`v4_b4_01`) + **`val_detach` only** | `9.60M` | `49` | `40s` | `12,113` | `2.3155` | `1.8460` | `53.0%` | `91.9%` | `1.43°` | **`98.2%`** | `0.939` | **`39.9`** | **HUGE KEEP** (`val_detach` alone gave `-0.1674` ValLoss & `-0.0509` PolLoss!) |
+| `v4_b4_05` | `v4_b4_02` + High-Res `6×6` Spatial Tokens | `9.87M` | `71` | `54s` | `9,064` | `2.3232` | `1.8645` | `52.9%` | `91.6%` | `1.48°` | `98.0%` | **`0.917`** | `21.3` | **DROP `6×6`** (`4×4` strictly dominates on speed & accuracy) |
+| `v4_b4_01` | Clean `9.60M` (`v4_b3_05`) at `bs=2048, mLR=0.03` (no `val_detach`) | `9.60M` | `49` | `41s` | `11,980` | `2.4829` | `1.8969` | `52.3%` | `91.4%` | `1.49°` | `98.1%` | `1.172` | `38.9` | Control (large-batch matches `bs=1024` PolLoss at `1.45×` speed) |
+
+### RicochetBench v4 Batch 4 Key Diagnostics
+1. **Detached Value Probe (`v4_b4_01 → v4_b4_06`) is a massive dual win (`-0.1674` ValLoss, `-0.0509` PolLoss)**: Value-head memorization gradients were actively corrupting the shared policy trunk; detaching `value_head` during BC froze `ValMSE` flat at `0.939` through Ep 15 and boosted every policy head (`Move +0.7%`, `Bin +0.5%`, `Ang -0.06°`, `PR 39.9`).
+2. **Zero-Init `[MOVE_Q, AIM_Q]` (`v4_b4_06 → v4_b4_02`) adds another `-0.0380` ValLoss / `-0.0436` PolLoss**: Completely cured Batch 3's trunk `PR` collapse (`3.2 → 35.4`) and `ValMSE` explosion (`1.300 → 0.950`), setting **all-time SOTA `ValLoss 2.2775` / `PolLoss 1.8024` / `Move 53.5%` / `Ang 1.36°`**.
+3. **Wide-Shallow `5.98M` (`v4_b4_03`) hits `28.9s/ep` (`6.2×` faster than `v4_001`)**: Within `0.0088` of `9.87M` `v4_b4_02` while hitting `#1 Bin 92.6%` and `#1 Ang 1.34°` with 40% fewer params.
+4. **Drop `6×6` spatial tokens (`v4_b4_05`)**: `4×4` strictly dominates `6×6` even under SDPA + `torch.compile`.
+5. **Next Up (`RicochetBench v4` Batch 5 — Final Arch Polish, `600s` each on GPU 1)**:
+   - `v4_b5_01`: Sleek-Trunk `4L d=256` U-Net + `2L 384` trunk (`~6.9M` sweet spot between `b4_02` & `b4_03`).
+   - `v4_b5_02`: 4 Specialized Policy Queries `[MOVE_Q, AIM_Q, FIRE_Q, ULT_Q]` (`53` toks, zero-init) on `v4_b4_02`.
+   - `v4_b5_03`: `bs=1024 + mLR=0.02` on `v4_b4_02` (steps vs epochs with `val_detach`).
+   - `v4_b5_04`: Faster EMA (`0.995`) + `mLR=0.04` + `mWD=0.003` on `v4_b4_02` (`bs=2048`).
+   - `v4_b5_05`: **Wide `4L d=320` Transformer (`10` heads) + sleek `2L 384` trunk** (`~9.8M`, param-matched shift from MLP trunk → Transformer width).
+   - `v4_b5_06`: **Zero-Init Scalar FiLM Conditioning (`s_feat → (gamma, beta)`)** on all 51 tokens of `v4_b4_02`.

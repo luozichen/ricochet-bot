@@ -69,15 +69,25 @@ Structured backlog (NeonBench + Parameter Golf style) for systematically droppin
 | `v4_b3_05` | **`torch.compile` + SDPA + async prefetch** on `v4_b3_01` (`60s/ep`) | **NEW ALL-TIME SOTA (`2.4542`, Pol `1.8992`, `2.25×` free speedup!)** |
 | `v4_b3_06` | `bs=2048` + `mLR=0.03` + `compile`/SDPA/prefetch on `v4_b3_03` (`44s/ep`) | **#1 POLICY SOTA (`Pol 1.8664`, Move `53.0%`, Bin `91.8%`, Ang `1.44°`!)** |
 
-### v4 Batch 4 — Next Up (`600s` each, ALL `compile + SDPA + prefetch`, GPU 1): Detached Value Probe + Architecture Depth/Resolution
+### v4 Batch 4 — Detached Value Probe, Zero-Init Queries, Depth & `6×6` Spatial (`600s` each, COMPLETED ✅)
 | ID | Idea | Status |
 |---|---|---|
-| `v4_b4_01` | Clean `9.60M` (`v4_b3_05`) at `bs=2048 + mLR=0.03` (isolates large-batch scaling) | Ready to build |
-| `v4_b4_06` | `v4_b4_01` + **Detached Value Probe (`val_detach=True`)** (isolates anti-`ValMSE`-memorization fix) | Ready to build |
-| `v4_b4_02` | `v4_b4_06` + **Zero-Init `[MOVE_Q, AIM_Q]`** (keeps `53%+` Move / `1.44°` Ang with healthy `PR` & low `ValMSE`) | Ready to build |
-| `v4_b4_03` | Compiled `5.78M` Wide-Shallow (`3L d=256`, `2L 384` trunk) + `[MOVE_Q, AIM_Q]` + `val_detach=True` | Ready to build |
-| `v4_b4_04` | Deeper **6L Entity-Attention Transformer (`6L d=256` U-Net + `2L 384` trunk, `~8.7M`)** + `[MOVE_Q, AIM_Q]` + `val_detach=True` | Ready to build |
-| `v4_b4_05` | `v4_b4_02` + **High-Res `6×6` Spatial Tokens (`71` toks)** under SDPA + `torch.compile` | Ready to build |
+| `v4_b4_01` | Clean `9.60M` (`v4_b3_05`) at `bs=2048 + mLR=0.03` (`41s/ep`) | Control (`2.4829`, Pol `1.8969`) |
+| `v4_b4_06` | `v4_b4_01` + **Detached Value Probe (`val_detach=True`)** (`40s/ep`) | **HUGE KEEP (`2.3155`, `-0.1674` ValLoss, `-0.0509` PolLoss, `PR 39.9`!)** |
+| `v4_b4_02` | `v4_b4_06` + **Zero-Init `[MOVE_Q, AIM_Q]`** (`42s/ep`, `9.87M`) | **NEW ALL-TIME SOTA (`2.2775`, Pol `1.8024`, Move `53.5%`, Ang `1.36°`, `PR 35.4`!)** |
+| `v4_b4_03` | Compiled `5.98M` Wide-Shallow (`3L d=256`, `2L 384` trunk) + Zero-Init `[MOVE_Q, AIM_Q]` + `val_detach` (`29s/ep`) | **PARETO GEM (`2.2863`, Pol `1.8089`, #1 Bin `92.6%`, #1 Ang `1.34°`, `6.2×` faster!)** |
+| `v4_b4_04` | Deeper `6L d=256` U-Net + `2L 384` trunk (`8.14M`, `56s/ep`) | Strong (`2.3043`, Move `53.5%`, slower than `4L`) |
+| `v4_b4_05` | `v4_b4_02` + High-Res `6×6` Spatial Tokens (`71` toks, `54s/ep`) | **DROPPED (`2.3232`, `PR 21.3`)** |
+
+### v4 Batch 5 — Final Architecture & Hparam Polish (`600s` each, ALL `compile + SDPA + prefetch`, GPU 1)
+| ID | Idea | Status |
+|---|---|---|
+| `v4_b5_01` | Sleek-Trunk `4L d=256` U-Net + `2L 384` trunk (`~6.9M` sweet spot between `b4_02` & `b4_03`) | Ready to build |
+| `v4_b5_02` | 4 Specialized Policy Queries `[MOVE_Q, AIM_Q, FIRE_Q, ULT_Q]` (`53` toks, zero-init) on `v4_b4_02` | Ready to build |
+| `v4_b5_03` | `bs=1024 + mLR=0.02` on `v4_b4_02` (steps vs epochs with `val_detach`) | Ready to build |
+| `v4_b5_04` | Faster EMA (`0.995`) + `mLR=0.04` + `mWD=0.003` on `v4_b4_02` (`bs=2048`) | Ready to build |
+| `v4_b5_05` | Wide `4L d=320` Transformer (`10` heads) + sleek `2L 384` trunk (`~9.8M`, param-matched MLP→Attn shift) | Ready to build |
+| `v4_b5_06` | Zero-Init Scalar FiLM Conditioning (`s_feat → (gamma, beta)`) on all 51 tokens of `v4_b4_02` | Ready to build |
 
 ### Phase 2 Backlog (After v4 Arch Freeze)
 | ID | Idea | Source / Inspiration | Status |
