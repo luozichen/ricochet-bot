@@ -314,6 +314,8 @@ class RicochetArchV3(nn.Module):
         geo_bias_v2: bool = False,
         max_ent_tokens: int = MAX_ENT,
         action_queries: bool | str = False,
+        act_q_zero_init: bool = False,
+        val_detach: bool = False,
         moe_trunk: bool = False,
         use_sdpa: bool = False,
         qk_gain_init: float = 2.5,
@@ -326,6 +328,7 @@ class RicochetArchV3(nn.Module):
         self.depth_recur = depth_recur
         self.trunk_dropout = trunk_dropout
         self.val_dropout = val_dropout
+        self.val_detach = val_detach
         self.joint_heads = joint_heads
         self.value_resid = value_resid
         self.cross_pool = cross_pool
@@ -333,6 +336,7 @@ class RicochetArchV3(nn.Module):
         self.geo_bias_v2 = geo_bias_v2
         self.max_ent_tokens = max_ent_tokens
         self.action_queries = action_queries
+        self.act_q_zero_init = act_q_zero_init
         self.num_act_q = 3 if action_queries is True else (2 if action_queries == "policy" else 0)
         self.moe_trunk = moe_trunk
         self.use_sdpa = use_sdpa
@@ -425,6 +429,9 @@ class RicochetArchV3(nn.Module):
             self.act_q_emb = nn.Parameter(torch.randn(1, self.num_act_q, d_model) * 0.02)
             self.act_q_move_proj = nn.Linear(d_model, trunk_dim, bias=False)
             self.act_q_aim_proj = nn.Linear(d_model, trunk_dim, bias=False)
+            if act_q_zero_init:
+                self.act_q_move_proj._zero_init = True
+                self.act_q_aim_proj._zero_init = True
             self.act_q_val_proj = nn.Linear(d_model, trunk_dim, bias=False) if self.num_act_q == 3 else None
         else:
             self.act_q_emb = None
@@ -622,7 +629,8 @@ class RicochetArchV3(nn.Module):
             h_mv = h
             h_am = h
             h_vl = h
-        h_val = F.dropout(h_vl, p=self.val_dropout, training=self.training) if self.val_dropout > 0.0 else h_vl
+        h_val_in = h_vl.detach() if self.val_detach else h_vl
+        h_val = F.dropout(h_val_in, p=self.val_dropout, training=self.training) if self.val_dropout > 0.0 else h_val_in
 
         move_logits = self._softcap(self.move_head(h_mv))
         if self.joint_heads:
@@ -809,4 +817,44 @@ def build_bench_model(model_id: str, use_sdpa: bool = False) -> Tuple[nn.Module,
             scalar_token=True, mlp_act="swiglu", parallel_resid=True,
             max_ent_tokens=32, use_sdpa=use_sdpa,
         ), "Active-32 (49 toks) + Wide-Shallow 3L d=256 + sleek 2L 384 trunk (~5.8M Pareto)"
+    # === RicochetBench v4 Batch 4: Detached Value Probe, Zero-Init Queries, Depth & 6x6 Spatial ===
+    if model_id == "v4_b4_01":
+        return RicochetArchV3(
+            spatial_tokens=True, spatial_grid=4, scalar_token=True, mlp_act="swiglu",
+            parallel_resid=True, max_ent_tokens=32, use_sdpa=use_sdpa,
+        ), "Clean Active-32 (9.60M, 49 toks, bs=2048, mLR=0.03 control)"
+    if model_id == "v4_b4_06":
+        return RicochetArchV3(
+            spatial_tokens=True, spatial_grid=4, scalar_token=True, mlp_act="swiglu",
+            parallel_resid=True, max_ent_tokens=32, val_detach=True, val_dropout=0.25,
+            use_sdpa=use_sdpa,
+        ), "Clean Active-32 (9.60M, 49 toks) + Detached Value Probe (val_detach+drop=0.25)"
+    if model_id == "v4_b4_02":
+        return RicochetArchV3(
+            spatial_tokens=True, spatial_grid=4, scalar_token=True, mlp_act="swiglu",
+            parallel_resid=True, max_ent_tokens=32, action_queries="policy",
+            act_q_zero_init=True, val_detach=True, val_dropout=0.25, use_sdpa=use_sdpa,
+        ), "Active-32 (51 toks) + Zero-Init [MOVE_Q,AIM_Q] + Detached Value Probe (9.87M)"
+    if model_id == "v4_b4_03":
+        return RicochetArchV3(
+            cnn_base=48, d_model=256, num_heads=8, num_layers=3, mlp_mult=3.0,
+            trunk_dim=384, trunk_blocks=2, spatial_tokens=True, spatial_grid=4,
+            scalar_token=True, mlp_act="swiglu", parallel_resid=True,
+            max_ent_tokens=32, action_queries="policy", act_q_zero_init=True,
+            val_detach=True, val_dropout=0.25, use_sdpa=use_sdpa,
+        ), "Wide-Shallow 3L d=256 + 2L 384 trunk (~6.0M) + Zero-Init [MOVE_Q,AIM_Q] + val_detach"
+    if model_id == "v4_b4_04":
+        return RicochetArchV3(
+            cnn_base=48, d_model=256, num_heads=8, num_layers=6, mlp_mult=3.0,
+            trunk_dim=384, trunk_blocks=2, spatial_tokens=True, spatial_grid=4,
+            scalar_token=True, mlp_act="swiglu", parallel_resid=True,
+            max_ent_tokens=32, action_queries="policy", act_q_zero_init=True,
+            val_detach=True, val_dropout=0.25, use_sdpa=use_sdpa,
+        ), "Deep 6L d=256 U-Net + sleek 2L 384 trunk (~8.7M) + Zero-Init [MOVE_Q,AIM_Q] + val_detach"
+    if model_id == "v4_b4_05":
+        return RicochetArchV3(
+            spatial_tokens=True, spatial_grid=6, scalar_token=True, mlp_act="swiglu",
+            parallel_resid=True, max_ent_tokens=32, action_queries="policy",
+            act_q_zero_init=True, val_detach=True, val_dropout=0.25, use_sdpa=use_sdpa,
+        ), "High-Res 6x6 Spatial (71 toks) + Zero-Init [MOVE_Q,AIM_Q] + Detached Value Probe (9.87M)"
     raise ValueError(f"Unknown RicochetBench model_id: {model_id}")

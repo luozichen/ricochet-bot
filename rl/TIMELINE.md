@@ -130,16 +130,19 @@ Paused `ppo_v2_large` to systematically crush pretraining `val_loss` on the exac
     - **Action-Query Transformer (`v4_b2_05`, `6.49M`, `[MOVE_Q, AIM_Q, VAL_Q]`)**: Hit **`#1 Move Accuracy 51.0%`** (`l_move=1.4347`, `Policy Loss 2.0359`, Ep 1 `47.0%` vs `45.4%`), matching 6-epoch 1,080s `v4_001` in just `600s` — only penalized on total `ValLoss` (`2.5441`) because its dedicated `VAL_Q` token overfit `ValMSE` (`1.016`, `PR=13.3`).
     - **Wide-Shallow Turbo (`v4_b2_06`, `5.71M`, `2L d=320`, `49` toks, `mLR=0.03`)**: Ran **`1.85×` faster (`96s/ep`, `10,197` steps in `600s`)**, beating control on every policy metric (`Move 50.6%`, `Bin 90.4%`, `Ang 1.59°`, `Fire 97.8%`, `Policy Loss 2.0361`), held back only by `ValMSE` overfitting (`0.978`) after 6.24 epochs.
     - **Universal `ValMSE` Overfit Discovery**: Across all 6 models, `ValMSE` bottomed at **Ep 1 (`0.790–0.805`)** and rose monotonically (`0.89 → 1.016`) as models memorized the `6,000` distinct game outcomes — penalizing faster architectures on total `ValLoss` even when their policy loss is much lower.
-- **Current Environment & Handoff State (2026-12-23)**:
-  - **Server `gpu-server`**: GPU 1 is idle (no Ricochet jobs running); **Runs pinned to GPU 1 (`CUDA_VISIBLE_DEVICES=1`)**; venv at `~/venvs/ricochet-rl/bin/python3`.
-  - **Ready Artifacts on `gpu-server`**: `rl/data/bc_v220_gen34_6k.bin` (`51.14 GB`, `1,761,610` `v2.2.0` frames), compiled bit-exact `v2.2.0` `rl/cpp/libricochet_vec.so`, and preserved `rl/runs/ppo_v3_large/best.pt` (`+182 Elo` vs `gen34`/`bot2.js` on old rules).
-- **Next Objectives (Ready for Batch 3 → v4 Recursive Pretrain & RL)**:
-  1. **Run `RicochetBench v4` Batch 3 (`600s` each, GPU 1)** stacking Batch 2 winners + systems speedups:
-     - `v4_b3_01`: `Active-32` (`49` toks) + **Cosine** + clean `v4_001` (disentangled winner, no WSD / no GeoBias v2).
-     - `v4_b3_02`: `Active-32` + **Cosine** + shared `GeoBias v1` (the `v4_005` bias that raised `PR` & lowered `ValMSE`).
-     - `v4_b3_03`: `Active-32` + **Policy-Only Action Queries (`[MOVE_Q, AIM_Q]` only, shared regularized `value_head`)** + Cosine.
-     - `v4_b3_04`: `Active-32` + Wide-Shallow `3L d=256` + sleek `2L 384` trunk + Cosine (`~6.5M` Pareto sweet spot).
-     - `v4_b3_05`: **`torch.compile` + `F.scaled_dot_product_attention` + async pinned-memory prefetch** on `v4_b3_01` (targeting `2×` systems speedup: `125s → ~50–70s/ep` for both pretraining & PPO).
-     - `v4_b3_06`: `batch_size=2048` + `mLR=0.03` + `torch.compile` on `v4_b3_03`.
+  - **Completed `RicochetBench v4` Batch 3 — Winner Stacking, Policy-Only Queries & Systems Speedup (`v4_b3_01`–`v4_b3_06`, `600.0s` each, GPU 1, 2026-12-23)**:
+    - Built zero-sync systems speedup stack (`torch.compile` + `F.scaled_dot_product_attention` + 8-thread pinned-memory async CUDA-stream prefetcher + branchless GPU `D2SymmetryAug` + `torch._foreach` EMA + fused CUDA AdamW; verified `0.00e+00` numerical parity).
+    - **`v4_b3_05` (`9.60M`, Active-32 + Cosine + `compile`/SDPA/prefetch, `bs=1024`)**: **`2.4542` (#1 ALL-TIME SOTA!)** — cut epoch time **`135s → 60s` (`2.25×` free speedup, `3.0×` vs `v4_001`)**, ran `16,197` steps (~10 epochs in `600s`), beat 1,789s `16.6M` `v4_005` (`2.4640`), and hit `PolLoss 1.8992` / `Move 52.3%` / `Bin 91.5%` / `Ang 1.50°` / `Fire 98.1%` / `PR 31.5`.
+    - **`v4_b3_06` (`9.87M`, Policy-Only `[MOVE_Q,AIM_Q]` + `bs=2048` + `mLR=0.03` + `compile`/SDPA/prefetch)**: **`PolLoss 1.8664` (#1 POLICY SOTA!)** — `43.7s/ep` (`4.1×` faster than `v4_001`), **`Move 53.0%`, `Bin 91.8%`, `Ang 1.44°`, `Fire 98.0%`**; total `ValLoss` (`2.5236`) held back solely by `ValMSE` memorization (`1.300`) & trunk `PR` collapse (`3.2`) because `act_q` bypassed the trunk leaving `h` dedicated to `value_head`.
+    - **`v4_b3_04` (`5.78M`, `3L d=256` + sleek `2L 384` trunk, uncompiled)**: **`2.4983`** (`PolLoss 1.9968`, `99s/ep`, `PR 36.9`) — beat uncompiled `9.60M` `v4_b3_01` (`2.5085`) on every metric with 40% fewer params.
+    - **Dropped**: `v4_b3_02` (`GeoBias v1`, `2.5285`, `+10s/ep` overhead at `9.6M`).
+- **Next Objectives (Batch 4 → v4 Recursive Pretrain & RL)**:
+  1. **Run `RicochetBench v4` Batch 4 (`600s` each, ALL `compile + SDPA + prefetch`, GPU 1)**:
+     - `v4_b4_01`: Clean `9.60M` (`v4_b3_05`) at `bs=2048 + mLR=0.03` (isolates large-batch scaling).
+     - `v4_b4_06`: `v4_b4_01` + **Detached Value Probe (`val_detach=True`)** (isolates anti-`ValMSE`-memorization fix on clean `9.60M`).
+     - `v4_b4_02`: `v4_b4_06` + **Zero-Init `[MOVE_Q, AIM_Q]`** (fixes `PR` collapse + `ValMSE` explosion while keeping `53%+` Move / `1.44°` Ang).
+     - `v4_b4_03`: Compiled `5.78M` Wide-Shallow (`3L d=256`, `2L 384` trunk) + `[MOVE_Q, AIM_Q]` + `val_detach=True` (`~28s/ep` Pareto speedster).
+     - `v4_b4_04`: Deeper **6L Entity-Attention Transformer** (`6L d=256` U-Net + sleek `2L 384` trunk, `~8.7M`) + `[MOVE_Q, AIM_Q]` + `val_detach=True`.
+     - `v4_b4_05`: `v4_b4_02` + **High-Res `6×6` Spatial Tokens (`71` toks)** under SDPA + `torch.compile`.
   2. Promote the winning v4 architecture into `rl/models/net.py` + `rl/eval/export_js.py`, collect **`~1M` winning `ppo_v3_large/best.pt` frames under `v2.2.0`** (`bc_v220_ppov3_wins.bin`), and pretrain on the full `~2.7M`-frame recursive `v2.2.0` mix.
   3. Launch Stage 2 `v2.2.0` RL (`ppo_v4`) on our verified bit-exact `v2.2.0` C++ OpenMP engine (with small permanent KL + diverse-league anchor to prevent late-RL drift!).

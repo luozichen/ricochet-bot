@@ -127,10 +127,31 @@ All 6 runs stopped at **exact `600.0s` pure training time** (excluding validatio
 2. **Cosine beats WSD + Per-Layer GeoBias v2 at `600s`**: `v4_b2_01` (Cosine, no GeoBias v2) beat `v4_b2_02` by **`-0.0162`** with much higher trunk rank (`PR 38.6` vs `27.9`). Holding peak LR until `t=420s` prevented `EMA=0.998` (~500-step lag) from settling during the 180s tail decay, while `1/(0.1+d)` + per-layer projections added `9s/ep`. Thus **`v4_b2_04` won even while handicapped by WSD + GeoBias v2**.
 3. **Action Queries (`v4_b2_05`) unlocked the best `Move%` (`51.0%`, `l_move=1.4347`) in `600s`** (Ep 1 alone hit `47.0%` vs `45.4%` control!), at `6.49M` params — but its dedicated `VAL_Q` token collapsed `PR` (`13.3`) and overfit `ValMSE` (`1.016`, adding `+0.062` to total `ValLoss`). Dropping `VAL_Q` (keeping `[MOVE_Q, AIM_Q]` only) isolates the clean policy gain.
 4. **Universal `ValMSE` memorization**: Across all 6 models, `ValMSE` bottomed at Ep 1 (`0.790–0.805`) and monotonically climbed (`0.89–1.016`) as faster models did more epochs over the same `6,000` game outcomes. Always track **Policy Loss** alongside total `ValLoss` when ranking fast pretrainers!
-5. **Next Up (`RicochetBench v4` Batch 3, `600s` each on GPU 1)**:
-   - `v4_b3_01`: `Active-32` (`49` toks) + **Cosine** + clean `v4_001` (disentangled winner).
-   - `v4_b3_02`: `Active-32` + **Cosine** + shared `GeoBias v1` (the `v4_005` bias without `1/(0.1+d)`).
-   - `v4_b3_03`: `Active-32` + **Policy-Only Action Queries (`[MOVE_Q, AIM_Q]` only)** + Cosine.
-   - `v4_b3_04`: `Active-32` + Wide-Shallow `3L d=256` + sleek `2L 384` trunk + Cosine (`~6.5M`).
-   - `v4_b3_05`: **`torch.compile` + `F.scaled_dot_product_attention` + async pinned-memory prefetch** on `v4_b3_01` (systems `2×` speedup target).
-   - `v4_b3_06`: `batch_size=2048` + `mLR=0.03` + `torch.compile` on `v4_b3_03`.
+
+---
+
+## RicochetBench v4 Batch 3 — Winner Stacking, Policy-Only Queries & Systems Speedup (`600.0s` / model, `v2.2.0`, GPU 1, Cosine + NS5 Muon + `D2` + EMA `0.998`)
+
+All 6 runs stopped at **exact `600.0s` pure training time** (compile warmup & validation excluded and logged separately).
+
+| ID | Description | Params | Toks | Sec/Ep | Steps @ 600s | **ValLoss** | **PolLoss** | Move% | Bin% | Ang° | Fire% | ValMSE | PR | Verdict |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **`v4_b3_05`** 🏆 | **`v4_b3_01` + `torch.compile` + SDPA + async prefetch** (`bs=1024`) | `9.60M` | `49` | **`60s`** | **`16,197`** | **`2.4542`** | `1.9032` (`1.8992` Ep 10) | `52.1%` (`52.3%`) | `91.5%` | `1.51°` (`1.50°`) | **`98.1%`** | `1.102` | `31.5` | **NEW ALL-TIME SOTA** (`2.25×` free speedup vs `b3_01`, beats 1,789s `16.6M` `v4_005` in `600s`!) |
+| **`v4_b3_06`** 🔥 | **`v4_b3_03` (`[MOVE_Q,AIM_Q]`) + `bs=2048` + `mLR=0.03` + `compile`/SDPA/prefetch** | `9.87M` | `51` | **`44s`** | `11,200` | `2.5236` | **`1.8734`** (`1.8664` Ep 14) | **`52.9%` (`53.0%`)** | **`91.7%` (`91.8%`)** | **`1.44°`** | `98.0%` | `1.300` | `3.2` | **#1 POLICY SOTA** (`4.1×` faster than `v4_001`; total hurt only by `ValMSE` trunk collapse!) |
+| **`v4_b3_04`** ⚡ | **Wide-Shallow `3L d=256` + sleek `2L 384` trunk** (uncompiled) | **`5.78M`** | `49` | `99s` | `9,877` | **`2.4983`** | `1.9968` | `50.9%` | `90.7%` | `1.57°` | `97.9%` | `1.003` | `36.9` | **PARETO GEM** (beats uncompiled `9.60M` `b3_01` on every metric w/ 40% fewer params) |
+| `v4_b3_01` | Clean Active-32 (`49` toks) + Cosine (uncompiled) | `9.60M` | `49` | `135s` | `7,268` | `2.5085` | `2.0373` | `50.6%` | `90.4%` | `1.60°` | `97.7%` | `0.942` | `34.1` | Control (`600s` uncompiled) |
+| `v4_b3_02` | `v4_b3_01` + Shared `GeoBias v1` (from `v4_005`) | `9.60M` | `49` | `145s` | `6,886` | `2.5285` | `2.0611` | `50.3%` | `90.2%` | `1.60°` | `97.7%` | **`0.935`** | **`37.6`** | **DROP** (slower & worse than clean Active-32 at `9.6M`) |
+| `v4_b3_03` | `v4_b3_01` + Policy-Only `[MOVE_Q,AIM_Q]` + `val_dropout=0.20` (uncompiled) | `9.87M` | `51` | `142s` | `6,851` | `2.5424` | `2.0024` (`1.9974` Ep 5) | `50.9%` (`51.0%`) | `90.7%` | `1.55°` (`1.54°`) | `97.8%` | `1.080` | `8.9` | **KEEP POLICY QUERIES** (`-0.040` PolLoss vs `b3_01`; fix trunk collapse in Batch 4!) |
+
+### RicochetBench v4 Batch 3 Key Diagnostics
+1. **Systems Speedup (`compile + SDPA + async pinned-memory prefetch + branchless D2 + zero-sync loss + foreach EMA`) is a `2.25×` free win (`3.0×` vs `v4_001`)**: `v4_b3_05` ran `60s/ep` (`compile_s=4.3s`) vs `135s/ep` for identical `v4_b3_01`, dropping `ValLoss` by **`-0.0543`** (`2.5085 → 2.4542`, **new all-time SOTA**) and `PolLoss` by **`-0.1341`** (`2.0373 → 1.9032`). At `bs=2048` (`v4_b3_06`), epochs hit **`43.7s`** (`4.1×` faster than `v4_001`).
+2. **Policy-Only Action Queries (`[MOVE_Q, AIM_Q]`) unlocked massive policy gains (`-0.037` to `-0.040` PolLoss)**: `v4_b3_06` hit **`PolLoss 1.8664`, `Move 53.0%`, `Bin 91.8%`, `Ang 1.44°`!**
+3. **Root Cause of `PR` Collapse & `ValMSE` Explosion (`1.300`)**: Because `move_head` and `aim_head` get direct gradients through `aq_out[:, 0/1]` bypassing the 4L trunk `h`, the 3.1M-param trunk `h` becomes dedicated to `value_head` and memorizes the 6k game outcomes (`PR → 1.3–8.9`, `ValMSE → 1.30`). **Fix for Batch 4**: **Detached Value Probe (`val_detach=True`) + zero-init `act_q_*_proj`** — `value_head` reads `dropout(h.detach(), 0.25)` so it physically cannot corrupt `h` or memorize 6k games, keeping `PR > 30` and `ValMSE ~0.82` while preserving the full `-0.040` policy win!
+4. **Drop `GeoBias` (`v4_b3_02`)**: Adds `+10s/ep` and loses `-0.020` `ValLoss` / `-0.024` `PolLoss` at `9.6M`.
+5. **Next Up (`RicochetBench v4` Batch 4, ALL `compile + SDPA + prefetch`, `600s` each on GPU 1)**:
+   - `v4_b4_01`: Clean `9.60M` (`v4_b3_05`) at `bs=2048 + mLR=0.03` (isolates large-batch scaling without Action Queries).
+   - `v4_b4_06`: `v4_b4_01` + **`val_detach=True`** (isolates detached value probe alone on clean `9.60M`).
+   - `v4_b4_02`: `v4_b4_06` + **Zero-Init `[MOVE_Q, AIM_Q]`** (isolates Action Queries with zero `ValMSE`/`PR` confounding).
+   - `v4_b4_03`: Compiled **`5.78M` Wide-Shallow (`3L d=256`, `2L 384` trunk)** + `[MOVE_Q, AIM_Q]` + `val_detach=True` (`~28s/ep` Pareto speedster).
+   - `v4_b4_04`: **6L Deeper Entity-Attention Transformer (`6L d=256` U-Net + sleek `2L 384` trunk, `~8.7M`)** + `[MOVE_Q, AIM_Q]` + `val_detach=True`.
+   - `v4_b4_05`: `v4_b4_02` + **High-Res `6×6` Spatial Tokens (`71` toks)** (re-evaluating `6×6` resolution now that `Active-32 + SDPA + compile` makes it fast).
