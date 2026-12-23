@@ -90,7 +90,7 @@ def main():
     p.add_argument("--out", required=True, help="Output run directory")
     p.add_argument("--init-ckpt", default="", help="Optional Stage 1 BC or PPO checkpoint")
     p.add_argument("--seed-pool", default="", help="Comma-separated checkpoint paths to pre-seed self-play SnapshotPool")
-    p.add_argument("--preset", default="v3_large", choices=["tiny", "small", "medium", "large", "xl", "v3_large", "v3_xl"])
+    p.add_argument("--preset", default="v4_large", choices=["tiny", "small", "medium", "large", "xl", "v3_large", "v3_xl", "v4_large"])
     p.add_argument("--config", default=str(REPO_ROOT / "rl" / "configs" / "default.json"))
     p.add_argument("--backend", default="node", choices=["node", "cpp"], help="node (mixed JS league + selfplay) or cpp (OpenMP C++ ultra-fast selfplay)")
     p.add_argument("--num-envs", type=int, default=0, help="Total envs for --backend cpp (defaults to num_workers * envs_per_worker)")
@@ -113,7 +113,8 @@ def main():
     p.add_argument("--vf-coef", type=float, default=0.5)
     p.add_argument("--max-grad-norm", type=float, default=0.5)
     p.add_argument("--bc-kl-coef", type=float, default=0.02, help="Initial KL anchor to BC checkpoint")
-    p.add_argument("--bc-kl-anneal-frac", type=float, default=0.25, help="Fraction of steps to anneal BC KL to 0")
+    p.add_argument("--bc-kl-min", type=float, default=0.0, help="Permanent minimum KL anchor floor (prevents late self-play drift)")
+    p.add_argument("--bc-kl-anneal-frac", type=float, default=0.25, help="Fraction of steps to anneal BC KL down to bc-kl-min")
     p.add_argument("--shaping-start", type=float, default=1.0)
     p.add_argument("--shaping-end", type=float, default=0.1)
     p.add_argument("--selfplay-frac", type=float, default=0.4, help="Fraction of envs playing frozen RL snapshots")
@@ -143,15 +144,23 @@ def main():
     snap_dir = out_dir / "snapshots"
     snap_dir.mkdir(exist_ok=True)
 
+    if device.type == "cuda":
+        torch.set_float32_matmul_precision("high")
+
     # Load or initialize model
     if args.init_ckpt:
         ckpt = torch.load(args.init_ckpt, map_location=device, weights_only=False)
         cfg = ModelConfig(**ckpt["model_config"])
+        # Always un-detach value head and disable dropout for live PPO critic training!
+        cfg.val_detach = False
+        cfg.val_dropout = 0.0
         net = RicochetNet(cfg).to(device)
         net.load_state_dict(ckpt["model_state_dict"])
-        print(f"[train_ppo] Loaded init checkpoint {args.init_ckpt} (stage={ckpt.get('stage', '?')})")
+        print(f"[train_ppo] Loaded init checkpoint {args.init_ckpt} (stage={ckpt.get('stage', '?')}, arch_v={cfg.arch_version})", flush=True)
     else:
         cfg = ModelConfig.preset(args.preset)
+        cfg.val_detach = False
+        cfg.val_dropout = 0.0
         net = RicochetNet(cfg).to(device)
 
     # Frozen BC anchor for KL regularization
@@ -179,7 +188,7 @@ def main():
             print(f"[train_ppo] Seeded snapshot pool with {sp_path}")
     pool.add(net, "init")
 
-    optimizer = torch.optim.AdamW(net.parameters(), lr=args.lr, eps=1e-5, weight_decay=1e-4)
+    optimizer = torch.optim.AdamW(net.parameters(), lr=args.lr, eps=1e-5, weight_decay=1e-4, fused=(device.type == "cuda"))
     scaler = torch.amp.GradScaler("cuda", enabled=(use_amp and amp_dtype == torch.float16))
 
     num_envs = args.num_envs if (args.backend == "cpp" and args.num_envs > 0) else (args.num_workers * args.envs_per_worker)
@@ -279,7 +288,7 @@ def main():
             # Anneal shaping reward and BC-KL anchor
             shaping_w = args.shaping_start + (args.shaping_end - args.shaping_start) * min(1.0, frac)
             kl_w = (
-                args.bc_kl_coef * max(0.0, 1.0 - frac / max(1e-6, args.bc_kl_anneal_frac))
+                max(args.bc_kl_min, args.bc_kl_coef * max(0.0, 1.0 - frac / max(1e-6, args.bc_kl_anneal_frac)))
                 if bc_ref is not None
                 else 0.0
             )
@@ -513,7 +522,8 @@ def main():
                 f"(roll={t_roll:.2f}s opt={t_opt:.2f}s) | "
                 f"gen34_wr={lg_wr:5.1f}% sp_wr={sp_wr:5.1f}% len={ep_len:5.1f} | "
                 f"pg={np.mean(pg_losses):+.3f} vf={np.mean(v_losses):.3f} "
-                f"ent={np.mean(ent_losses):.2f} clip={np.mean(clip_fracs):.2f} shp={shaping_w:.2f}"
+                f"ent={np.mean(ent_losses):.2f} clip={np.mean(clip_fracs):.2f} kl={kl_w:.4f} shp={shaping_w:.2f}",
+                flush=True,
             )
 
             if update % args.snapshot_every == 0:
