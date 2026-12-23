@@ -49,6 +49,7 @@ class FlexibleTransformerBlock(nn.Module):
         gated_attn: str = "proj",
         parallel_resid: bool = False,
         value_resid: bool = False,
+        use_sdpa: bool = False,
     ):
         super().__init__()
         assert d_model % num_heads == 0
@@ -60,6 +61,7 @@ class FlexibleTransformerBlock(nn.Module):
         self.gated_attn = gated_attn
         self.parallel_resid = parallel_resid
         self.value_resid = value_resid
+        self.use_sdpa = use_sdpa
 
         self.q_proj = nn.Linear(d_model, d_model, bias=False)
         self.k_proj = nn.Linear(d_model, d_model, bias=False)
@@ -127,17 +129,28 @@ class FlexibleTransformerBlock(nn.Module):
         if self.v_mix is not None and v0 is not None:
             v = self.v_mix[0] * v + self.v_mix[1] * v0
 
-        q = rms_norm(q) * self.q_gain.view(1, self.num_heads, 1, 1)
-        k = rms_norm(k)
+        if self.use_sdpa:
+            q = (rms_norm(q) * self.q_gain.to(q.dtype).view(1, self.num_heads, 1, 1)).to(v.dtype)
+            k = rms_norm(k).to(v.dtype)
+            if geo_bias is not None:
+                key_bias = torch.where(mask > 0.5, 0.0, float("-inf")).to(v.dtype).unsqueeze(1).unsqueeze(2)
+                attn_mask = geo_bias.to(v.dtype) + key_bias
+            else:
+                attn_mask = (mask > 0.5).unsqueeze(1).unsqueeze(2)
+            y = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask)
+            y = y.transpose(1, 2).contiguous().view(b, t, d)
+        else:
+            q = rms_norm(q) * self.q_gain.view(1, self.num_heads, 1, 1)
+            k = rms_norm(k)
 
-        scores = torch.matmul(q, k.transpose(-2, -1)) * self.scale
-        if geo_bias is not None:
-            scores = scores + geo_bias
-        key_mask = mask.unsqueeze(1).unsqueeze(2)
-        scores = scores + (1.0 - key_mask) * (-1e9)
-        attn = torch.softmax(scores, dim=-1) * key_mask
+            scores = torch.matmul(q, k.transpose(-2, -1)) * self.scale
+            if geo_bias is not None:
+                scores = scores + geo_bias
+            key_mask = mask.unsqueeze(1).unsqueeze(2)
+            scores = scores + (1.0 - key_mask) * (-1e9)
+            attn = torch.softmax(scores, dim=-1) * key_mask
 
-        y = torch.matmul(attn, v).transpose(1, 2).contiguous().view(b, t, d)
+            y = torch.matmul(attn, v).transpose(1, 2).contiguous().view(b, t, d)
         if self.gated_attn == "proj":
             y = y * torch.sigmoid(self.g_proj(h))
         elif self.gated_attn == "qkv_calc":
@@ -300,8 +313,9 @@ class RicochetArchV3(nn.Module):
         geo_bias: bool = False,
         geo_bias_v2: bool = False,
         max_ent_tokens: int = MAX_ENT,
-        action_queries: bool = False,
+        action_queries: bool | str = False,
         moe_trunk: bool = False,
+        use_sdpa: bool = False,
         qk_gain_init: float = 2.5,
         logit_softcap: float = 15.0,
     ):
@@ -319,7 +333,9 @@ class RicochetArchV3(nn.Module):
         self.geo_bias_v2 = geo_bias_v2
         self.max_ent_tokens = max_ent_tokens
         self.action_queries = action_queries
+        self.num_act_q = 3 if action_queries is True else (2 if action_queries == "policy" else 0)
         self.moe_trunk = moe_trunk
+        self.use_sdpa = use_sdpa
         self.logit_softcap = logit_softcap
         self.d_model = d_model
         self.num_layers = num_layers
@@ -375,6 +391,7 @@ class RicochetArchV3(nn.Module):
                     gated_attn=gated_attn,
                     parallel_resid=parallel_resid,
                     value_resid=value_resid,
+                    use_sdpa=use_sdpa,
                 )
                 for _ in range(num_layers)
             ]
@@ -401,12 +418,14 @@ class RicochetArchV3(nn.Module):
             self.geo_mlp1 = None
             self.geo_mlp2 = None
 
-        if action_queries:
-            # 3 dedicated learnable action query tokens: [MOVE_Q, AIM_Q, VAL_Q]
-            self.act_q_emb = nn.Parameter(torch.randn(1, 3, d_model) * 0.02)
+        if self.num_act_q > 0:
+            # Dedicated learnable action query tokens:
+            #   True     -> 3 tokens [MOVE_Q, AIM_Q, VAL_Q]
+            #   "policy" -> 2 tokens [MOVE_Q, AIM_Q] (shared regularized value head on trunk h)
+            self.act_q_emb = nn.Parameter(torch.randn(1, self.num_act_q, d_model) * 0.02)
             self.act_q_move_proj = nn.Linear(d_model, trunk_dim, bias=False)
             self.act_q_aim_proj = nn.Linear(d_model, trunk_dim, bias=False)
-            self.act_q_val_proj = nn.Linear(d_model, trunk_dim, bias=False)
+            self.act_q_val_proj = nn.Linear(d_model, trunk_dim, bias=False) if self.num_act_q == 3 else None
         else:
             self.act_q_emb = None
             self.act_q_move_proj = None
@@ -475,6 +494,9 @@ class RicochetArchV3(nn.Module):
     def _softcap(self, x: torch.Tensor) -> torch.Tensor:
         return self.logit_softcap * torch.tanh(x / self.logit_softcap)
 
+    def forward(self, obs_flat: torch.Tensor, return_trunk: bool = False):
+        return self.forward_flat(obs_flat, return_trunk=return_trunk)
+
     def forward_flat(self, obs_flat: torch.Tensor, return_trunk: bool = False):
         b = obs_flat.shape[0]
         scalars = obs_flat[:, OFF_SCALAR:OFF_GRID]
@@ -514,10 +536,10 @@ class RicochetArchV3(nn.Module):
             toks.append(sc_t)
             masks.append(torch.ones((b, 1), device=obs_flat.device, dtype=entity_mask.dtype))
 
-        if self.action_queries:
+        if self.num_act_q > 0:
             aq_t = rms_norm(self.act_q_emb.expand(b, -1, -1))
             toks.append(aq_t)
-            masks.append(torch.ones((b, 3), device=obs_flat.device, dtype=entity_mask.dtype))
+            masks.append(torch.ones((b, self.num_act_q), device=obs_flat.device, dtype=entity_mask.dtype))
 
         e = torch.cat(toks, dim=1) if len(toks) > 1 else toks[0]
         full_mask = torch.cat(masks, dim=1) if len(masks) > 1 else masks[0]
@@ -530,8 +552,8 @@ class RicochetArchV3(nn.Module):
                 coord_parts.append(self.sp_coords.expand(b, -1, -1).to(dtype=entities.dtype))
             if self.scalar_token:
                 coord_parts.append(torch.zeros((b, 1, 2), device=obs_flat.device, dtype=entities.dtype))
-            if self.action_queries:
-                coord_parts.append(torch.zeros((b, 3, 2), device=obs_flat.device, dtype=entities.dtype))
+            if self.num_act_q > 0:
+                coord_parts.append(torch.zeros((b, self.num_act_q, 2), device=obs_flat.device, dtype=entities.dtype))
             pos = torch.cat(coord_parts, dim=1)  # [B, T, 2]
             diff = (pos.unsqueeze(2) - pos.unsqueeze(1)).abs()  # [B, T, T, 2] -> 100% D2-invariant!
             dist = torch.sqrt(diff.pow(2).sum(dim=-1, keepdim=True) + 1e-6)
@@ -571,7 +593,7 @@ class RicochetArchV3(nn.Module):
             e = out_blk[0] if self.value_resid else out_blk
 
         e = rms_norm(e) * full_mask.unsqueeze(-1)
-        aq_out = e[:, -3:, :] if self.action_queries else None
+        aq_out = e[:, -self.num_act_q :, :] if self.num_act_q > 0 else None
         denom = full_mask.sum(dim=1, keepdim=True).clamp(min=1.0)
         e_mean = e.sum(dim=1) / denom
 
@@ -592,10 +614,10 @@ class RicochetArchV3(nn.Module):
             if self.trunk_dropout > 0.0 and self.training:
                 h = F.dropout(h, p=self.trunk_dropout, training=True)
         h = rms_norm(h)
-        if self.action_queries and aq_out is not None:
+        if self.num_act_q > 0 and aq_out is not None:
             h_mv = rms_norm(h + self.act_q_move_proj(aq_out[:, 0, :]))
             h_am = rms_norm(h + self.act_q_aim_proj(aq_out[:, 1, :]))
-            h_vl = rms_norm(h + self.act_q_val_proj(aq_out[:, 2, :]))
+            h_vl = rms_norm(h + self.act_q_val_proj(aq_out[:, 2, :])) if self.act_q_val_proj is not None else h
         else:
             h_mv = h
             h_am = h
@@ -632,7 +654,7 @@ class RicochetArchV3(nn.Module):
         return outs
 
 
-def build_bench_model(model_id: str) -> Tuple[nn.Module, str]:
+def build_bench_model(model_id: str, use_sdpa: bool = False) -> Tuple[nn.Module, str]:
     """Registry of numbered RicochetBench models (~9.5M params each for fair comparison)."""
     if model_id == "ric001":
         return RicochetNet(ModelConfig.preset("large")), "v2 Baseline (9.57M, ReLU2, GatedAttn, AdamW)"
@@ -763,4 +785,28 @@ def build_bench_model(model_id: str) -> Tuple[nn.Module, str]:
             scalar_token=True, mlp_act="swiglu", parallel_resid=True, geo_bias_v2=True,
             max_ent_tokens=32,
         ), "Wide-Shallow Turbo (2L d=320 + sleek 2L 384 trunk + 49 toks + GeoBias v2)"
+    # === RicochetBench v4 Batch 3: Stack Winners + Policy-Only Queries + Systems Speedup ===
+    if model_id == "v4_b3_01":
+        return RicochetArchV3(
+            spatial_tokens=True, spatial_grid=4, scalar_token=True, mlp_act="swiglu",
+            parallel_resid=True, max_ent_tokens=32, use_sdpa=use_sdpa,
+        ), "Active-32 (49 toks) + clean v4_001 (9.60M, Cosine, no GeoBias)"
+    if model_id == "v4_b3_02":
+        return RicochetArchV3(
+            spatial_tokens=True, spatial_grid=4, scalar_token=True, mlp_act="swiglu",
+            parallel_resid=True, max_ent_tokens=32, geo_bias=True, use_sdpa=use_sdpa,
+        ), "Active-32 (49 toks) + Shared GeoBias v1 (|dx|,|dy|,dist from v4_005)"
+    if model_id == "v4_b3_03":
+        return RicochetArchV3(
+            spatial_tokens=True, spatial_grid=4, scalar_token=True, mlp_act="swiglu",
+            parallel_resid=True, max_ent_tokens=32, action_queries="policy",
+            val_dropout=0.20, use_sdpa=use_sdpa,
+        ), "Active-32 (51 toks) + Policy-Only Action Queries [MOVE_Q,AIM_Q] + Regularized Value Head"
+    if model_id == "v4_b3_04":
+        return RicochetArchV3(
+            cnn_base=48, d_model=256, num_heads=8, num_layers=3, mlp_mult=3.0,
+            trunk_dim=384, trunk_blocks=2, spatial_tokens=True, spatial_grid=4,
+            scalar_token=True, mlp_act="swiglu", parallel_resid=True,
+            max_ent_tokens=32, use_sdpa=use_sdpa,
+        ), "Active-32 (49 toks) + Wide-Shallow 3L d=256 + sleek 2L 384 trunk (~5.8M Pareto)"
     raise ValueError(f"Unknown RicochetBench model_id: {model_id}")

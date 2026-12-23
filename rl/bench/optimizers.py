@@ -157,7 +157,8 @@ def build_optimizer(
     muon_momentum: float = 0.95,
 ) -> Tuple[HybridOptimizer, dict]:
     if opt_name == "adamw":
-        opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
+        use_fused = any(p.is_cuda for p in model.parameters())
+        opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay, fused=use_fused)
         for g in opt.param_groups:
             g["base_lr"] = g["lr"]
         return HybridOptimizer([opt]), {"muon_params": 0, "adamw_params": sum(p.numel() for p in model.parameters())}
@@ -186,11 +187,13 @@ def build_optimizer(
             ns_steps=5,
             polar_express=(opt_name == "muon_polar"),
         )
+        use_fused = any(p.is_cuda for p in adam_decay) or any(p.is_cuda for p in adam_no_decay)
         opt_adam = torch.optim.AdamW(
             [
                 {"params": adam_decay, "lr": lr, "weight_decay": weight_decay},
                 {"params": adam_no_decay, "lr": lr, "weight_decay": 0.0},
-            ]
+            ],
+            fused=use_fused,
         )
         for opt in (opt_muon, opt_adam):
             for g in opt.param_groups:
