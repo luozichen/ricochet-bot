@@ -1,27 +1,29 @@
-# RicochetNet `v4_001` (`v3_large`) — Visual Architecture Guide
+# RicochetNet `v4_large` (`v4_b5_06`) — Visual Architecture Guide
 
 > [!TIP]
-> **`v4_001`** (`RicochetNet v3_large`, **`9,604,110` parameters**) is the winning architecture discovered across 22 controlled ablations in `RicochetBench`. It combines a **Multi-Modal Spatial/Entity Encoder**, a **Parameter-Golf + NeonBench Unified U-Net Transformer**, and a **SwiGLU Fusion Trunk**, achieving **`90.9%` 64-bin aim accuracy (`1.54°`)** in pretraining and beating both **`gen34`** and **`judy/bot2.js`** by **`+182 Elo` (`74.0%`)** after RL.
+> **`RicochetNet v4_large`** (`v4_b5_06`, **`9,998,350` parameters**) is the winning architecture discovered across **5 batches (30 controlled ablations)** of `RicochetBench v4` on the `v2.2.0` ruleset (`7f7d87e`). It upgrades `v3_large` with **Active-32 Entity Pruning (`51` toks)**, **Zero-Init Scalar FiLM Conditioning**, **Zero-Init Policy-Only Action Queries (`[MOVE_Q, AIM_Q]`)**, **Detached Value Probe** (in BC), and **SDPA** — dropping `600s` fixed-budget validation loss from **`2.5180 → 2.2444` (`-0.2736`)**, policy loss from **`2.0715 → 1.7673` (`-0.3042`)**, and hitting **`71.5%` (`+160 Elo`) vs `gen34` with 0 RL steps** and **`81.2%` (`+255 Elo`) vs `gen34` / `87.0%` (`+330 Elo`) vs `EMBER-II`** after Stage 2 PPO!
+>
+> *(For the full `v1 → v2 → v3 → v4` generational comparison and dropped ablations, see [`ARCHITECTURES.md`](ARCHITECTURES.md).)*
 
 ---
 
-## 1. The Big Picture: How the Bot "Sees" and "Thinks"
+## 1. The Big Picture: How `v4_large` "Sees" and "Thinks"
 
-At every game tick (`0.1s`), the game state is packed into **`7,248` numbers** split across **three complementary "eyes"** — just like a human player glancing at their HUD, minimap, and individual bullets simultaneously:
+At every game tick (`0.1s`), the `v2.2.0` game state is packed into **`7,248` numbers** split across **three complementary "eyes"**:
 
-1. **The Cockpit Dashboard (`scalars`, 96 floats)** — *"How healthy am I, what buffs/ult do I have, where are the walls around me, and where is my best shot?"*
+1. **The Cockpit Dashboard (`scalars`, 96 floats)** — *"How healthy am I, what buffs/stasis/ult do I have, where are the walls around me, and where is my best shot?"*
 2. **The Egocentric Minimap (`grid`, `10 × 24 × 24`)** — *"What does the terrain look like in a `720×720px` box centered on my tank?"*
-3. **The Object Tracker (`entities`, `48 × 28` + `mask [48]`)** — *"Exactly where is every enemy, incoming bullet (including its next wall bounce!), ball lightning, item, and nearby wall segment?"*
+3. **The Active-32 Object Tracker (`entities[:, :32]`, `32 × 28` + `mask [32]`)** — *"Exactly where is every enemy, incoming bullet (including its next wall bounce!), ball lightning, item, and nearby wall segment?"* *(Pruning the 16 mostly-empty padding slots `32..47` gave a **`1.36×` free speedup** and `-0.038` ValLoss!)*
 
 ```mermaid
 flowchart TD
-    IN["Raw Game State (7,248 floats / tick)"]
+    IN["Raw v2.2.0 Game State (7,248 floats / tick)"]
 
-    IN --> SC_IN["Scalars [96] - Cockpit HUD, Lidar, Lead & Bank Shots"]
+    IN --> SC_IN["Scalars [96] - Cockpit HUD, Lidar, Exit Grad, Lead & Bank Shots"]
     IN --> GR_IN["Egocentric Grid [10, 24, 24] - 720x720px Terrain Radar"]
-    IN --> EN_IN["Entities [48, 28] + Mask [48] - Foes, Bullets, Walls, Items"]
+    IN --> EN_IN["Top-32 Active Entities [32, 28] + Mask [32] (Active-32 Pruned)"]
 
-    subgraph CNN_BOX["1. Spatial 2D CNN (1.32M params - 13.7%)"]
+    subgraph CNN_BOX["1. Spatial 2D CNN (1.32M params - 13.2%)"]
         GR_IN --> C1["Conv1 3x3 s=2 -> [48, 12, 12]"]
         C1 --> C2["Conv2 3x3 s=2 + ResConv2b -> g6 [96, 6, 6]"]
         C2 --> C3["Conv3 3x3 s=2 + ResConv3b -> g3 [192, 3, 3]"]
@@ -29,107 +31,110 @@ flowchart TD
         C2 --> POOL4["AvgPool 4x4 + Linear + PosEmb -> 16 Spatial Tokens [16, 256]"]
     end
 
-    subgraph SC_BOX["2. Scalar Encoder (0.16M params - 1.6%)"]
+    subgraph SC_BOX["2. Scalar Encoder + Zero-Init FiLM (0.29M params - 2.9%)"]
         SC_IN --> S1["Linear 96->256 + RMSNorm + ReLU^2"]
         S1 --> S2["Linear 256->256 + RMSNorm + ReLU -> s_feat [256]"]
         S2 --> SCTOK["Linear 256->256 + RMSNorm -> 1 Self Token [1, 256]"]
+        S2 --> FILM["Zero-Init Scalar FiLM: Linear 256->512 -> (gamma, beta)"]
     end
 
-    subgraph TX_BOX["3. Unified 65-Token U-Net Transformer (3.39M params - 35.3%)"]
-        EN_IN --> E_IN["Linear 28->256 + RMSNorm -> 48 Entity Tokens [48, 256]"]
-        E_IN --> CAT["Concat All Tokens -> x0 [65, 256]"]
+    subgraph TX_BOX["3. Unified 51-Token SDPA U-Net Transformer (3.39M params - 33.9%)"]
+        EN_IN --> E_IN["Linear 28->256 + RMSNorm -> 32 Entity Tokens [32, 256]"]
+        AQ_EMB["2 Policy Queries [MOVE_Q, AIM_Q] [2, 256]"] --> CAT
+        E_IN --> CAT["Concat All Tokens -> [51, 256]"]
         POOL4 --> CAT
         SCTOK --> CAT
-        CAT --> ENC1["Enc Block 0 (GatedAttn || SwiGLU)"]
-        ENC1 --> ENC2["Enc Block 1 (GatedAttn || SwiGLU)"]
+        CAT --> APPLY_FILM["Layer-0 FiLM: e * (1 + gamma) + beta -> x0 [51, 256]"]
+        FILM --> APPLY_FILM
+        APPLY_FILM --> ENC1["Enc Block 0 (SDPA GatedAttn || SwiGLU)"]
+        ENC1 --> ENC2["Enc Block 1 (SDPA GatedAttn || SwiGLU)"]
         ENC2 --> DEC1["Dec Block 2 (+ Skip from Enc 1)"]
         ENC2 -. "skip_weights[0]" .-> DEC1
         DEC1 --> DEC2["Dec Block 3 (+ Skip from Enc 0)"]
         ENC1 -. "skip_weights[1]" .-> DEC2
         DEC2 --> EPOOL["Masked Mean + 4-Head Attn Pool -> [1280] -> e_feat [384]"]
+        DEC2 --> AQ_OUT["Slice Last 2 Tokens -> aq_move [256], aq_aim [256]"]
     end
 
-    subgraph TRUNK_BOX["4. SwiGLU Fusion Trunk (4.66M params - 48.5%)"]
+    subgraph TRUNK_BOX["4. SwiGLU Fusion Trunk (4.66M params - 46.6%)"]
         SFC --> FUSE["Concat [g_feat 384, e_feat 384, s_feat 256] = [1024]"]
         EPOOL --> FUSE
         S2 --> FUSE
         FUSE --> FFC["Linear 1024->512 + RMSNorm -> h0 [512]"]
-        FFC --> TB["4x SwiGLU Residual MLP Blocks (with resid_mix to h0)"]
-        TB --> HOUT["Final RMSNorm -> h [512]"]
+        FFC --> TB["4x SwiGLU Residual MLP Blocks (resid_mix to h0) -> h [512]"]
     end
 
-    subgraph HEADS_BOX["5. Softcapped Actor + Critic Heads (0.08M params - 0.8%)"]
-        HOUT --> H_MV["Move [17]: Stay + 16 compass dirs"]
-        HOUT --> H_AB["Aim Bin [64]: 5.625 deg sectors"]
-        HOUT --> H_AD["Aim Delta [64]: Fine offset in [-1, +1]"]
-        HOUT --> H_FR["Fire [2] & Ult [2] & Mastery [3]"]
-        HOUT --> H_VL["Critic Value V(s) [1]"]
+    subgraph HEADS_BOX["5. Specialized Query Readouts & Detached Value Probe (0.34M params - 3.4%)"]
+        TB --> HMV["h_mv = RMSNorm(h + ZeroInitProj(aq_move))"]
+        AQ_OUT --> HMV
+        TB --> HAM["h_am = RMSNorm(h + ZeroInitProj(aq_aim))"]
+        AQ_OUT --> HAM
+        HMV --> H_MV["Move [17] & Ult [2] (softcap 15)"]
+        HAM --> H_AB["Aim Bin [64] & Aim Delta [64] & Fire [2] (softcap 15)"]
+        TB --> H_MA["Mastery [3] (softcap 15)"]
+        TB --> H_VL["BC: h.detach() + Drop(0.25) | PPO: Live h -> Critic V(s) [1]"]
     end
 ```
 
 ---
 
-## 2. The Three "Eyes" (`7,248` Input Floats)
-
-Why give the bot three different input formats instead of just pixels? Because **Ricochet Arena mixes continuous geometry (exact bullet bounce math) with dense 2D fields (organic growing Lava/Ice/Storm zones)**:
+## 2. The Three "Eyes" (`v2.2.0` — `7,248` Input Floats)
 
 | Modality | Shape | Floats | What It Encodes Intuitively |
 |---|---|---:|---|
-| **Scalars** | `[96]` | `96` | Self `(x, y, vx, vy, aim, heading)`, HP / Shield / Ice Armor (`0..100`), Ult Ready / Stacks (`0..6`) / Cooldown (`0..20s`), **Ice Stasis** (encoded negative in lock slot), active buffs & debuffs, **8-ray wall clearance lidar**, **16-ray shortest hostile-zone exit vector**, **analytic direct lead-shot & best 1-bounce bank-shot direction**, weapon speed/range/bounces. |
-| **Spatial Grid** | `[10, 24, 24]` | `5,760` | Always **centered on your tank** (`30px/cell` = `720×720px` window). 10 channels: `0` out-of-bounds, `1` wall proximity, `2` Lava, `3` Ice, `4` Storm, `5` Hostile-to-me zone, `6` Foes/Ghosts, `7` Enemy bullet tracks (`t=0, 0.1s, 0.2s` + post-bounce), `8` Enemy Ball Lightning danger aura, `9` Items/Medkits. |
-| **Entity Set** | `[48, 28]` + `[48]` | `1,392` | Up to 48 exact objects (padded with `mask = 0`): **Foes & Cloaked Ghosts** (type 0, incl. `foe.iceStasis`), **Enemy/Own Bullets** (types 1–2, with exact closest-approach `tta`, `missDist`, and **1-bounce reflected `bounceTta`/`bounceMissDist`**), **Ball Lightnings** (type 3, with 2s Storm-Link phase), **Items** (type 4), and up to **14 nearest Wall Segments** (type 5). |
+| **Scalars** | `[96]` | `96` | Self `(x, y, vx, vy, aim, heading)`, HP / Shield / Ice Armor (`0..100`), Ult Ready / Stacks (`0..6`) / Cooldown (`0..20s`), **Ice Stasis** (`me.iceStasis`, negative lock slot), active buffs & debuffs, **8-ray wall clearance lidar**, **16-ray shortest hostile-zone exit vector**, **analytic direct lead-shot & best 1-bounce bank-shot**, weapon stats, **Storm-Link phase**. |
+| **Spatial Grid** | `[10, 24, 24]` | `5,760` | Always **centered on your tank** (`30px/cell` = `720×720px` window). 10 channels: `0` OOB, `1` wall proximity, `2` Lava, `3` Ice, `4` Storm, `5` Hostile-to-me zone, `6` Foes/Ghosts, `7` Enemy bullet tracks (`t=0, 0.1s, 0.2s` + post-bounce), `8` Ball Lightning danger aura, `9` Items/Medkits. |
+| **Active-32 Entities** | `[32, 28]` + `[32]` *(sliced from 48)* | `1,392` *(in buffer)* | Top-32 priority-sorted objects: **Foes & Cloaked Ghosts** (type 0, incl. `foe.iceStasis`), **Enemy/Own Bullets** (types 1–2, exact closest-approach `tta`, `missDist`, and **1-bounce `bounceTta`/`bounceMissDist`**), **Ball Lightnings** (type 3), **Items** (type 4), and up to **14 nearest Wall Segments** (type 5). |
 
 > [!NOTE]
-> **Cloaked-Foe Ghost Memory**: Even though the network itself is single-frame (Markovian), `extract.js` maintains a tiny deterministic memory `m._rlFoeMem`. When a foe picks up Cloak and vanishes, their last known position is extrapolated forward as a **"ghost" entity** (`isGhost = 1`, decaying age) so the bot still knows where the invisible assassin is lurking!
+> **Cloaked-Foe Ghost Memory**: Even though `v4_large` is single-frame (Markovian), `extract.js` / `extract.hpp` maintains a deterministic memory `m._rlFoeMem` extrapolating cloaked foes as a decaying **"ghost" entity** (`isGhost = 1`).
 
 ---
 
-## 3. Why the Unified 65-Token U-Net Transformer Works So Well
+## 3. What Makes `v4_large` (`v4_b5_06`) Special Over `v3_large`
 
-In our earlier **`v2`** bot (`9.57M`), the CNN and Entity Transformer ran **blind to each other** until the very end — the bullets and foes couldn't "talk" to the Lava/Ice/Storm terrain or to your tank's own HP/cooldowns until after everything was compressed into flat vectors.
-
-**`v4_001` fixed this with Spatial + Scalar Cross-Attention (`65` unified tokens):**
-
+### 3.1 Unified `51`-Token Sequence + Layer-0 Zero-Init Scalar FiLM
 ```mermaid
 flowchart LR
-    T_ENT["48 Entity Tokens (Foes, Bullets, Walls, Items)"] --> SEQ["Unified Sequence: 65 Tokens x 256d"]
-    T_SP["16 Spatial Tokens (4x4 Pooled Terrain Tiles + 2D PosEmb)"] --> SEQ
-    T_SC["1 Self Token (HP, Buffs, Cooldowns, Ult, Lidar)"] --> SEQ
-
-    SEQ --> ATTN["Full 65x65 Cross-Attention across 4 U-Net Layers"]
-
-    ATTN --> EX1["Bullet token attends to Wall token -> Predicts exact bounce"]
-    ATTN --> EX2["Foe token attends to 4x4 Ice/Lava tile -> Sees enemy trapped"]
-    ATTN --> EX3["Self token attends to Medkit & Foe -> Decides fight vs heal"]
+    T_ENT["32 Active Entity Tokens"] --> SEQ["51 Tokens x 256d"]
+    T_SP["16 Spatial Tokens (4x4)"] --> SEQ
+    T_SC["1 Self Token"] --> SEQ
+    T_AQ["2 Policy Queries: MOVE_Q, AIM_Q"] --> SEQ
+    S_FILM["Zero-Init Scalar FiLM (gamma, beta) from s_feat"] --> MOD["e = (e * (1 + gamma) + beta) * mask"]
+    SEQ --> MOD
+    MOD --> ATTN["4-Layer SDPA U-Net Cross-Attention (51 x 51)"]
+    ATTN --> OUT1["e_feat [384] via 4-Head Attn Pool -> Fusion Trunk"]
+    ATTN --> OUT2["aq_move [256] -> Move & Ult Heads"]
+    ATTN --> OUT3["aq_aim [256] -> Aim Bin, Aim Delta & Fire Heads"]
 ```
 
-- **Why `4×4 = 16` spatial tokens instead of `6×6 = 36`?**
-  In `RicochetBench` Batch 2, pooling the `6×6` CNN map down to `4×4` (`65` total tokens vs `85`) was both **slightly more accurate (`2.9676` vs `2.9825`)** AND **`1.42×` faster** (because self-attention is $O(T^2)$: $65^2 = 4,225$ pairs vs $85^2 = 7,225$ pairs!).
-- **Why U-Net Skip Connections (`Enc 0 → Dec 3`, `Enc 1 → Dec 2`)?**
-  Layers 0–1 act as an **encoder** (gathering local bullet-wall & foe-zone interactions) while Layers 2–3 act as a **decoder** (making global tactical decisions). Learned per-channel `skip_weights` let deep layers pull crisp raw geometry directly from early layers without dilution.
-- **Why 4-Head Attention Pooling at the end?**
-  Instead of averaging all 65 tokens into mush, the network learns **4 specialized "readout spotlights"** (plus masked mean = `5 × 256 = 1,280 → 384`) — e.g., one spotlight can focus on the #1 lethal bullet, one on the primary foe, one on escape terrain, and one on the highest-value item!
+- **Active-32 Pruning (`65 → 51` tokens)**: Drops 16 mostly-empty padding slots (`1.36×` faster, `-0.0378` ValLoss).
+- **Zero-Init Scalar FiLM (`+131k` params, `-0.0331` ValLoss / `-0.0351` PolLoss)**: Conditions *every* entity, spatial, and query token on your exact HP, cooldowns, ammo, and ult status at layer 0 — starting as an exact identity (`gamma=0, beta=0`) for effortless optimization.
+- **Zero-Init Policy-Only Action Queries `[MOVE_Q, AIM_Q]` (`+262k` params, `-0.0380` ValLoss / `-0.0436` PolLoss)**:
+  - `MOVE_Q` specializes in dodging bullets, wall clearance, and ult activation (`h_mv = rms_norm(h + W_mv * aq_move)`).
+  - `AIM_Q` specializes in enemy lead/ricochet geometry and fire timing (`h_am = rms_norm(h + W_am * aq_aim)`).
+  - Zero-initializing `W_mv` and `W_am` ensures the shared 4-layer fusion trunk `h` learns the full core representation (`PR = 30.3–35.4`) instead of collapsing!
+- **Detached Value Probe in BC (`val_detach=True, val_dropout=0.25`, `-0.1674` ValLoss / `-0.0509` PolLoss)**:
+  - During BC pretraining, detaching `value_head` from `h` stops game-outcome memorization gradients from corrupting the shared policy trunk (keeping `ValMSE` flat at `0.95` instead of exploding to `1.30`, AND boosting every policy head!).
+  - During Stage 2 PPO (`rl/train/train_ppo.py`), `val_detach=False` and `val_dropout=0.0` are automatically set so the critic trains end-to-end on live rollouts.
 
 ---
 
-## 4. Inside One Transformer Block (`PGTransformerBlock`)
-
-Every one of the 4 U-Net layers packs the best tricks we stole and ablated from **OpenAI Parameter Golf** and **NeonBench**:
+## 4. Inside One `v4` Transformer Block (`PGTransformerBlock` with SDPA)
 
 ```mermaid
 flowchart TD
-    X_IN["Layer Input x [B, 65, 256]"] --> MIX["Input-Residual Mix: a*x + b*x0"]
-    X0_IN["Raw Token Embeddings x0"] -. "prevents geometry amnesia" .-> MIX
+    X_IN["Layer Input x [B, 51, 256]"] --> MIX["Input-Residual Mix: a*x + b*x0"]
+    X0_IN["FiLM-Modulated x0"] -. "prevents geometry amnesia" .-> MIX
     MIX --> NORM["Parameter-Free RMSNorm -> h"]
 
     NORM --> QKV["Linear Q, K, V [8 heads x 32d]"]
     NORM --> GATE["Output Gate: sigmoid(W_g * h + b_g)"]
     NORM --> MLP_G["Parallel SwiGLU MLP: W2(SiLU(W_gate * h) * (W1 * h))"]
 
-    QKV --> QKN["QK-RMSNorm + Learnable q_gain (init 2.5)"]
-    QKN --> SCORE["Attention Scores: QK^T / sqrt(32) + Mask"]
-    SCORE --> AV["Softmax(Scores) @ V"]
-    AV --> GATED["Elementwise Multiply by Output Gate"]
+    QKV --> QKN["QK-RMSNorm + Learnable q_gain (init 2.5) -> cast to v.dtype"]
+    QKN --> SDPA["F.scaled_dot_product_attention(Q, K, V, mask)"]
+    SDPA --> GATED["Elementwise Multiply by Output Gate"]
     GATE --> GATED
     GATED --> OPROJ["Zero-Init Output Proj o_proj * attn_scale"]
 
@@ -140,83 +145,41 @@ flowchart TD
     ADD --> MASKOUT["Apply Token Mask -> Layer Output"]
 ```
 
-### Intuitive Role of Each Mechanism (Why Each Survived Ablation!)
-
-| Mechanism | Source | Why It Matters in Ricochet Arena |
-|---|---|---|
-| **Input-Residual Mix (`resid_mix`)** | Parameter Golf | Blends `x0` back into every layer so exact bullet coordinates never wash out across depth. |
-| **QK-RMSNorm + `q_gain`** | Parameter Golf | Stops attention logits from exploding during unstable RL updates; `q_gain` lets heads sharpen focus onto a single deadly bullet. |
-| **Attention Output Gate (`σ(W_g h)`)** | PG PR #1667 / NeonBench | Acts as a per-channel noise valve — lets a token ignore irrelevant distant walls or empty slots completely. |
-| **SwiGLU MLP (`SiLU(W_g h) ⊙ W_1 h`)** | NeonBench (`ric004`: `-0.017`) | Gated multiplicative reasoning beats `ReLU²` on conditional tactics (*"IF enemy is cloaked AND I have Fire Ult..."*). |
-| **Parallel Attn + MLP Residuals** | PG PR #1529 (`ric016`) | Computes Attention and SwiGLU from the **same** `RMSNorm(x)` in parallel: **-6% wall time**, **fastest Ep 1 convergence (`-0.075`)**, highest Move% (`50.9%`), and **#1 zero-RL Elo**! |
-| **Zero-Init Residual Outputs** | Parameter Golf | At initialization, every block starts as a clean identity pass (`o_proj = 0`, `ff2 = 0`), making deep Muon & PPO optimization effortless. |
-
-> [!TIP]
-> **How `v4_005`'s `2D Geometric Attention Bias` (+346 params) plugs straight in**: Right at the `Attention Scores` node, we add a tiny learned bias $B_{\text{geo}}(|x_i - x_j|, |y_i - y_j|, d_{ij})$ computed from the exact relative egocentric coordinates of all 48 entities + 16 spatial tiles! Because it uses $|x_i - x_j|$, $|y_i - y_j|$, and Euclidean distance $d_{ij}$, it is **100% invariant under `D2` flips/rotations** — and beat `v4_002` at every single epoch while keeping `ValMSE < 1.0`.
-
 ---
 
-## 5. The SwiGLU Fusion Trunk & 7 Actor-Critic Heads
+## 5. Parameter Budget (`9,998,350` params)
 
-After the three encoders finish, their summaries are concatenated into a single **`1,024`-dim tactical state**:
-- `g_feat` `[384]` (global `3×3` terrain layout from CNN)
-- `e_feat` `[384]` (4-spotlight tactical entity/spatial readout from U-Net Transformer)
-- `s_feat` `[256]` (cockpit self-state, lidar, lead/bank angles)
-
-This `[1024]` vector projects to `[512]` (`h0`) and passes through **4 SwiGLU Residual MLP blocks** (each also mixing back `h0` via `resid_mix`), holding **48.5% of the model's parameters (`4.66M`)** — this is the bot's "decision cortex" that integrates dodging, positioning, aiming, and ult economy into one unified `h [512]` vector.
-
-### How the 7 Output Heads Produce Exact Actions
-Every discrete logit head passes through **Logit Softcapping**:
-$$\tilde{z} = 15 \cdot \tanh\!\left(\frac{z}{15}\right)$$
-This prevents extreme overconfident logits (`±50`) that cause PPO gradient explosions.
-
-1. **Movement (`move_head`, 17 logits)**: `0` = stay still; `1..16` = 16 compass directions spaced every `22.5°`.
-2. **Coarse-to-Fine Aiming (`aim_bin_head [64]` + `aim_delta_head [64]`)**:
-   - First chooses which of **64 circular sectors** (`5.625°` wide) to aim into (`90.9%` accuracy!).
-   - Then reads that chosen bin's continuous fine offset $\delta \in [-1, +1]$ (`tanh`) to pin the exact angle inside the sector:
-     $$\theta = (b + 0.5 + 0.5\,\delta) \cdot \frac{2\pi}{64}$$
-   - **Why factorized instead of direct `(cos, sin)` regression?** Because aiming in Ricochet Arena is **multi-modal** (e.g., direct shot at `30°` OR 1-bounce bank shot at `145°`!). Regressing `(cos, sin)` averages the two into a useless shot straight into a wall at `87°`, whereas 64-bin classification cleanly represents sharp multimodal spikes AND reaches **`1.54°` mean error**!
-3. **Fire (`[2]`)**, **Ult (`[2]`, masked to `0` unless `ultReady`)**, **Mastery (`[3]`, active on Turn 1: `lava / storm / ice`)**.
-4. **Critic Value (`value_head`, `[1]`)**: Predicts expected game outcome $V(s) \in [-1, +1]$ used by PPO's GAE advantage estimator.
-
----
-
-## 6. Parameter Budget & Where Every Parameter Lives
-
-Exact breakdown of **`v4_001` (`9,604,110` params)**:
-
-| Stage | Submodules | Parameters | Share | Optimizer |
+| Stage | Submodules | Parameters | Share | Optimizer (BC) |
 |---|---|---:|---:|---|
-| **1. Spatial 2D CNN** | `conv1..conv3b`, `spatial_fc`, `sp_tok_proj`, `sp_pos_emb` | `1,319,888` | **13.7%** | AdamW (convs) + Muon (`spatial_fc`, `sp_tok_proj`) |
-| **2. Scalar Encoder** | `sc_fc1`, `sc_fc2`, `sc_tok_proj` | `156,416` | **1.6%** | AdamW (`sc_fc1`) + Muon (`sc_fc2`, `sc_tok_proj`) |
-| **3. U-Net Transformer** | `ent_in`, 4× `PGTransformerBlock`, `skip_weights`, `ent_pool_score`, `ent_out` | `3,389,604` | **35.3%** | **NS5 Muon** (2D projections) + AdamW (scales/gates) |
-| **4. SwiGLU Fusion Trunk** | `fuse_fc`, 4× `PGResMLPBlock` (`512 → 672` SwiGLU) | `4,659,712` | **48.5%** | **NS5 Muon** (2D matrices) + AdamW (1D scales) |
-| **5. Actor + Critic Heads** | `move`, `aim_bin`, `aim_delta`, `fire`, `ult`, `mastery`, `value` | `78,490` | **0.8%** | AdamW |
-| **Total** | **`RicochetNet(v3_large)`** | **`9,604,110`** | **100.0%** | **`8.85M` Muon / `0.76M` AdamW** |
+| **1. Spatial 2D CNN** | `conv1..conv3b`, `spatial_fc`, `sp_tok_proj`, `sp_pos_emb` | `1,319,888` | **13.2%** | AdamW (convs) + Muon (`spatial_fc`, `sp_tok_proj`) |
+| **2. Scalar + FiLM** | `sc_fc1`, `sc_fc2`, `sc_tok_proj`, `sc_film` | `287,999` | **2.9%** | AdamW (`sc_fc1`, biases) + Muon (`sc_fc2`, `sc_tok_proj`, `sc_film`) |
+| **3. 51-Tok U-Net Transformer** | `ent_in`, 4× `PGTransformerBlock` (SDPA), `skip_weights`, `ent_pool_score`, `ent_out`, `act_q_emb` | `3,390,116` | **33.9%** | **NS5 Muon** (2D projections) + AdamW (1D scales/embs) |
+| **4. SwiGLU Fusion Trunk** | `fuse_fc`, 4× `PGResMLPBlock` (`512 → 672` SwiGLU) | `4,659,712` | **46.6%** | **NS5 Muon** (2D matrices) + AdamW (1D scales) |
+| **5. Policy Queries & Heads** | `act_q_move_proj`, `act_q_aim_proj`, 7 actor-critic heads + `aim_delta_log_std` | `340,635` | **3.4%** | Muon (`act_q_*_proj`) + AdamW (output heads) |
+| **Total** | **`RicochetNet(v4_large)`** | **`9,998,350`** | **100.0%** | **`9.24M` Muon / `0.76M` AdamW** |
 
 ```mermaid
 xychart-beta
-    title "Parameter Distribution Across v4_001 Stages (Total: 9.60M)"
-    x-axis ["Spatial CNN", "Scalar Enc", "U-Net Transformer", "SwiGLU Trunk", "Heads"]
+    title "Parameter Distribution Across v4_large (Total: 10.00M)"
+    x-axis ["Spatial CNN", "Scalar+FiLM", "51-Tok U-Net", "SwiGLU Trunk", "Queries+Heads"]
     y-axis "Parameters (Millions)" 0 --> 5.0
-    bar [1.32, 0.16, 3.39, 4.66, 0.08]
+    bar [1.32, 0.29, 3.39, 4.66, 0.34]
 ```
 
 ---
 
-## 7. Why This Exact Stack Won (The Ablation Progression)
-
-The architecture alone is only half the story — **how we train it** drove the biggest gains in `RicochetBench` (canonical validation loss on fixed 4k `gen34` split, then 6k `v2.2.0` split):
+## 6. `RicochetBench v4` `600s` Fixed-Budget Progression (`v2.2.0`)
 
 ```mermaid
 xychart-beta
-    title "RicochetBench Validation Loss Progression (Lower is Better)"
-    x-axis ["ric001 v2", "ric002 Muon", "ric010 4x4+SwiGLU", "ric011 +D2 Sym", "ric016 +EMA+Par", "v4_001 6k", "v4_005 +GeoBias"]
-    y-axis "Validation Loss" 2.3 --> 3.2
-    line [3.15, 3.01, 2.97, 2.58, 2.56, 2.47, 2.46]
+    title "RicochetBench v4 Fixed-600s ValLoss Progression (Lower is Better)"
+    x-axis ["b2_01 Ctrl", "b2_04 Act32", "b3_05 Comp+SDPA", "b4_06 +ValDet", "b4_02 +Queries", "b5_06 +FiLM (v4)"]
+    y-axis "Validation Loss (600s budget)" 2.20 --> 2.55
+    line [2.5180, 2.4964, 2.4542, 2.3155, 2.2775, 2.2444]
 ```
 
-1. **NS5 Muon Optimizer (`-0.140` val loss)**: Orthogonalizes 2D gradient updates via 5 Newton-Schulz steps on all `8.85M` hidden matrices — converged ~2× faster than AdamW and jumped zero-RL strength by `+137 Elo`.
-2. **Exact 4-Fold `D2` Arena Symmetry (`-0.392` val loss, `-18.4σ`!)**: Every GPU batch randomly applies `{identity, flipX, flipY, rot180}` across all 7,248 features & 9 targets in `<0.2 ms` — **4× free physically exact training games** with zero disk cost.
-3. **Cosine EMA `0.998` (`-0.247` at Ep 1, `-0.022` at Ep 6)**: Smooths out Muon step noise for zero inference cost.
-4. **Why `9.60M` (`v4_001`) beat `16.6M` (`v4_002`) & `27.8M` (`v4_003`) on the Pareto frontier**: Scaling width/depth 3× gave `< 0.004` loss gain while running `1.65×–1.9×` slower — making **`9.60M` + `v4_005`'s 346-param 2D Geometric Attention Bias** our ideal fast, generalizable backbone for `v2.2.0` Recursive Pretraining and Stage 2 RL!
+1. **Active-32 Token Pruning (`b2_04`)**: `2.5180 → 2.4964` (`1.36×` faster).
+2. **Zero-Sync Systems Stack (`b3_05`)**: `torch.compile` + SDPA + 8-thread pinned-memory async prefetcher + branchless GPU `D2` + `torch._foreach` EMA + fused AdamW → `2.4964 → 2.4542` (`178s → 43s/ep` at `bs=2048, mLR=0.03`).
+3. **Detached Value Probe (`b4_06`)**: `2.4829 → 2.3155` (`-0.1674` ValLoss, `-0.0509` PolLoss).
+4. **Zero-Init `[MOVE_Q, AIM_Q]` (`b4_02`)**: `2.3155 → 2.2775` (`-0.0380` ValLoss, `-0.0436` PolLoss).
+5. **Zero-Init Scalar FiLM (`b5_06` = `v4_large`)**: **`2.2775 → 2.2444`** (`PolLoss 1.7673`, `Move 53.6%`, `Bin 92.7%`, `Ang 1.35°`, `Fire 98.3%`, `PR 30.3`).
