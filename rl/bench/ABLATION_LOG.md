@@ -167,10 +167,20 @@ All 6 runs stopped at **exact `600.0s` pure training time** (compile warmup & va
 2. **Zero-Init `[MOVE_Q, AIM_Q]` (`v4_b4_06 → v4_b4_02`) adds another `-0.0380` ValLoss / `-0.0436` PolLoss**: Completely cured Batch 3's trunk `PR` collapse (`3.2 → 35.4`) and `ValMSE` explosion (`1.300 → 0.950`), setting **all-time SOTA `ValLoss 2.2775` / `PolLoss 1.8024` / `Move 53.5%` / `Ang 1.36°`**.
 3. **Wide-Shallow `5.98M` (`v4_b4_03`) hits `28.9s/ep` (`6.2×` faster than `v4_001`)**: Within `0.0088` of `9.87M` `v4_b4_02` while hitting `#1 Bin 92.6%` and `#1 Ang 1.34°` with 40% fewer params.
 4. **Drop `6×6` spatial tokens (`v4_b4_05`)**: `4×4` strictly dominates `6×6` even under SDPA + `torch.compile`.
-5. **Next Up (`RicochetBench v4` Batch 5 — Final Arch Polish, `600s` each on GPU 1)**:
-   - `v4_b5_01`: Sleek-Trunk `4L d=256` U-Net + `2L 384` trunk (`~6.9M` sweet spot between `b4_02` & `b4_03`).
-   - `v4_b5_02`: 4 Specialized Policy Queries `[MOVE_Q, AIM_Q, FIRE_Q, ULT_Q]` (`53` toks, zero-init) on `v4_b4_02`.
-   - `v4_b5_03`: `bs=1024 + mLR=0.02` on `v4_b4_02` (steps vs epochs with `val_detach`).
-   - `v4_b5_04`: Faster EMA (`0.995`) + `mLR=0.04` + `mWD=0.003` on `v4_b4_02` (`bs=2048`).
-   - `v4_b5_05`: **Wide `4L d=320` Transformer (`10` heads) + sleek `2L 384` trunk** (`~9.8M`, param-matched shift from MLP trunk → Transformer width).
-   - `v4_b5_06`: **Zero-Init Scalar FiLM Conditioning (`s_feat → (gamma, beta)`)** on all 51 tokens of `v4_b4_02`.
+
+---
+
+## RicochetBench v4 Batch 5 — Final Architecture & Hparam Polish (`600.0s` / model, ALL `compile + SDPA + prefetch`, GPU 1)
+
+| ID | Description | Params | Toks | Sec/Ep | Steps @ 600s | **ValLoss** | **PolLoss** | Move% | Bin% | Ang° | Fire% | ValMSE | PR | Verdict |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **`v4_b5_06`** 🏆 | **`v4_b4_02` + Zero-Init Scalar FiLM (`s_feat → γ, β` on 51 toks)** | `10.00M` | `51` | `43s` | `11,340` | **`2.2444`** | **`1.7673`** | `53.6%` | **`92.7%`** | **`1.35°`** | **`98.3%`** | `0.954` | `30.3` | **PROMOTED AS `RicochetNet v4_large` (`-0.0331` ValLoss / `-0.0351` PolLoss vs `b4_02`!)** |
+| `v4_b5_05` | Wide `4L d=320` (`10H`) U-Net + sleek `2L 384` trunk | `8.52M` | `51` | `48s` | `10,211` | `2.2869` | `1.8092` | `53.6%` | `92.3%` | `1.40°` | `98.1%` | `0.955` | `32.5` | Slightly behind `b4_02` |
+| `v4_b5_01` | Sleek-Trunk `4L d=256` U-Net + `2L 384` trunk | **`6.70M`** | `51` | **`39s`** | `12,601` | `2.2909` | `1.8137` | **`53.8%`** | `92.2%` | `1.41°` | `98.1%` | `0.955` | `30.7` | #1 Move (`53.8%`), slightly worse overall than `4L 512` |
+| `v4_b5_02` | 4 Policy Queries `[MOVE_Q,AIM_Q,FIRE_Q,ULT_Q]` | `10.13M` | `53` | `44s` | `11,261` | `2.3006` | `1.8255` | `53.3%` | `92.3%` | `1.39°` | `98.1%` | `0.950` | **`34.7`** | **DROP `policy4`** (`[MOVE_Q,AIM_Q]` strictly better) |
+| `v4_b5_04` | `v4_b4_02` + `ema=0.995`, `mLR=0.04`, `mWD=0.003` | `9.87M` | `51` | `42s` | `11,554` | `2.3171` | `1.8420` | `53.1%` | `92.1%` | `1.43°` | `98.1%` | `0.950` | `33.4` | **DROP** (keep `ema=0.998, mLR=0.03, mWD=0.01`) |
+| `v4_b5_03` | `v4_b4_02` at `bs=1024, mLR=0.02` | `9.87M` | `51` | `68s` | `14,383` | `2.3280` | `1.8501` | `53.0%` | `91.9%` | `1.46°` | `98.0%` | `0.956` | `32.2` | **DROP** (`bs=2048 + mLR=0.03` dominates by `-0.0505`) |
+
+### Final Promoted `RicochetNet v4_large` Architecture (`v4_b5_06`, `10.00M` params)
+- **Total `600s` gain on `v2.2.0`**: `ValLoss 2.5180 → 2.2444` (**`-0.2736`**), `PolLoss 2.0715 → 1.7673` (**`-0.3042`**), `Move 50.0% → 53.6%`, `Bin 90.2% → 92.7%`, `Ang 1.61° → 1.35°`, `Fire 97.7% → 98.3%`, and **`4.1×` faster** (`178s → 43s/ep`).
+- **Frozen stack**: `Active-32` (`51` toks) + `4×4` Spatial + Scalar Cross-Attn + **Zero-Init Scalar FiLM (`s_feat → γ, β`)** + `4L d=256` SwiGLU Parallel-Resid U-Net Transformer (SDPA) + `4L 512` SwiGLU trunk + **Zero-Init Policy-Only Action Queries `[MOVE_Q, AIM_Q]`** + **Detached Value Probe** (`val_detach=True, val_dropout=0.25` in BC; un-detached in PPO).

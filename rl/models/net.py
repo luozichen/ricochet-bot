@@ -68,6 +68,13 @@ class ModelConfig:
     spatial_tokens: bool = False
     spatial_grid: int = 4
     scalar_token: bool = False
+    max_ent_tokens: int = MAX_ENT
+    action_queries: bool | str = False
+    act_q_zero_init: bool = False
+    scalar_film: bool = False
+    val_detach: bool = False
+    val_dropout: float = 0.0
+    use_sdpa: bool = False
 
     @classmethod
     def preset(cls, name: str) -> "ModelConfig":
@@ -93,6 +100,15 @@ class ModelConfig:
                 trunk_dim=640, trunk_blocks=4, trunk_mlp_mult=2, arch_version=3,
                 mlp_act="swiglu", parallel_resid=True, spatial_tokens=True, spatial_grid=4, scalar_token=True,
             )
+        if name == "v4_large":
+            return cls(
+                cnn_base=48, entity_d_model=256, entity_heads=8, entity_layers=4, entity_mlp_mult=3,
+                trunk_dim=512, trunk_blocks=4, trunk_mlp_mult=2, arch_version=4,
+                mlp_act="swiglu", parallel_resid=True, spatial_tokens=True, spatial_grid=4,
+                scalar_token=True, max_ent_tokens=32, action_queries="policy",
+                act_q_zero_init=True, scalar_film=True, val_detach=True, val_dropout=0.25,
+                use_sdpa=True,
+            )
         raise ValueError(f"Unknown model preset: {name}")
 
 
@@ -107,6 +123,7 @@ class PGTransformerBlock(nn.Module):
         qk_gain_init: float = 2.5,
         mlp_act: str = "relu2",
         parallel_resid: bool = False,
+        use_sdpa: bool = False,
     ):
         super().__init__()
         assert d_model % num_heads == 0
@@ -116,6 +133,7 @@ class PGTransformerBlock(nn.Module):
         self.scale = 1.0 / math.sqrt(self.head_dim)
         self.mlp_act = mlp_act
         self.parallel_resid = parallel_resid
+        self.use_sdpa = use_sdpa
 
         self.q_proj = nn.Linear(d_model, d_model, bias=False)
         self.k_proj = nn.Linear(d_model, d_model, bias=False)
@@ -156,15 +174,22 @@ class PGTransformerBlock(nn.Module):
         v = self.v_proj(h).view(b, t, self.num_heads, self.head_dim).transpose(1, 2)
 
         # QK-RMSNorm + learnable per-head gain
-        q = rms_norm(q) * self.q_gain.view(1, self.num_heads, 1, 1)
-        k = rms_norm(k)
+        if self.use_sdpa:
+            q = (rms_norm(q) * self.q_gain.to(q.dtype).view(1, self.num_heads, 1, 1)).to(v.dtype)
+            k = rms_norm(k).to(v.dtype)
+            attn_mask = (mask > 0.5).unsqueeze(1).unsqueeze(2)
+            y = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask)
+            y = y.transpose(1, 2).contiguous().view(b, t, d)
+        else:
+            q = rms_norm(q) * self.q_gain.view(1, self.num_heads, 1, 1)
+            k = rms_norm(k)
 
-        scores = torch.matmul(q, k.transpose(-2, -1)) * self.scale
-        key_mask = mask.unsqueeze(1).unsqueeze(2)
-        scores = scores + (1.0 - key_mask) * (-1e9)
-        attn = torch.softmax(scores, dim=-1) * key_mask
+            scores = torch.matmul(q, k.transpose(-2, -1)) * self.scale
+            key_mask = mask.unsqueeze(1).unsqueeze(2)
+            scores = scores + (1.0 - key_mask) * (-1e9)
+            attn = torch.softmax(scores, dim=-1) * key_mask
 
-        y = torch.matmul(attn, v).transpose(1, 2).contiguous().view(b, t, d)
+            y = torch.matmul(attn, v).transpose(1, 2).contiguous().view(b, t, d)
         # Attention output gate
         y = y * torch.sigmoid(self.g_proj(h))
         attn_delta = self.attn_scale.view(1, 1, d) * self.o_proj(y)
@@ -244,6 +269,7 @@ class RicochetNet(nn.Module):
                     self.cfg.qk_gain_init,
                     mlp_act=self.cfg.mlp_act,
                     parallel_resid=self.cfg.parallel_resid,
+                    use_sdpa=self.cfg.use_sdpa,
                 )
                 for _ in range(self.cfg.entity_layers)
             ]
@@ -259,6 +285,26 @@ class RicochetNet(nn.Module):
             self.sc_tok_proj = nn.Linear(256, ed)
         else:
             self.sc_tok_proj = None
+        if self.cfg.scalar_film:
+            self.sc_film = nn.Linear(256, ed * 2, bias=True)
+            self.sc_film._zero_init = True
+        else:
+            self.sc_film = None
+
+        self.num_act_q = 2 if self.cfg.action_queries == "policy" else (3 if self.cfg.action_queries is True else 0)
+        if self.num_act_q > 0:
+            self.act_q_emb = nn.Parameter(torch.randn(1, self.num_act_q, ed) * 0.02)
+            self.act_q_move_proj = nn.Linear(ed, td, bias=False)
+            self.act_q_aim_proj = nn.Linear(ed, td, bias=False)
+            if self.cfg.act_q_zero_init:
+                self.act_q_move_proj._zero_init = True
+                self.act_q_aim_proj._zero_init = True
+            self.act_q_val_proj = nn.Linear(ed, td, bias=False) if self.num_act_q == 3 else None
+        else:
+            self.act_q_emb = None
+            self.act_q_move_proj = None
+            self.act_q_aim_proj = None
+            self.act_q_val_proj = None
 
         # 4. Fusion trunk (384 + 384 + 256 = 1024 -> td)
         self.fuse_fc = nn.Linear(384 + 384 + 256, td)
@@ -322,10 +368,12 @@ class RicochetNet(nn.Module):
         s = relu_sq(rms_norm(self.sc_fc1(scalars)))
         s_feat = F.relu(rms_norm(self.sc_fc2(s)))
 
-        # 3. U-Net Gated Transformer over Entities (+ optional 4x4 Spatial & Scalar tokens)
+        # 3. U-Net Gated Transformer over Entities (+ optional 4x4 Spatial, Scalar & Policy Query tokens)
         b = entities.shape[0]
-        toks = [rms_norm(self.ent_in(entities)) * entity_mask.unsqueeze(-1)]
-        masks = [entity_mask]
+        ent_use = entities[:, : self.cfg.max_ent_tokens, :]
+        mask_use = entity_mask[:, : self.cfg.max_ent_tokens]
+        toks = [rms_norm(self.ent_in(ent_use)) * mask_use.unsqueeze(-1)]
+        masks = [mask_use]
         if self.cfg.spatial_tokens:
             g_sp = F.adaptive_avg_pool2d(g6, (self.cfg.spatial_grid, self.cfg.spatial_grid)) if self.cfg.spatial_grid != 6 else g6
             n_sp = self.cfg.spatial_grid * self.cfg.spatial_grid
@@ -336,9 +384,16 @@ class RicochetNet(nn.Module):
             sc_t = rms_norm(self.sc_tok_proj(s_feat)).unsqueeze(1)
             toks.append(sc_t)
             masks.append(torch.ones((b, 1), device=entities.device, dtype=entity_mask.dtype))
+        if self.num_act_q > 0:
+            aq_t = rms_norm(self.act_q_emb.expand(b, -1, -1))
+            toks.append(aq_t)
+            masks.append(torch.ones((b, self.num_act_q), device=entities.device, dtype=entity_mask.dtype))
 
         e = torch.cat(toks, dim=1) if len(toks) > 1 else toks[0]
         full_mask = torch.cat(masks, dim=1) if len(masks) > 1 else masks[0]
+        if self.sc_film is not None:
+            gamma, beta = self.sc_film(s_feat).chunk(2, dim=-1)
+            e = (e * (1.0 + gamma.unsqueeze(1)) + beta.unsqueeze(1)) * full_mask.unsqueeze(-1)
         e0 = e
         skips = []
         for i in range(self.num_enc):
@@ -350,6 +405,7 @@ class RicochetNet(nn.Module):
             e = self.ent_blocks[self.num_enc + i](e, e0, full_mask)
 
         e = rms_norm(e) * full_mask.unsqueeze(-1)
+        aq_out = e[:, -self.num_act_q :, :] if self.num_act_q > 0 else None
         denom = full_mask.sum(dim=1, keepdim=True).clamp(min=1.0)
         e_mean = e.sum(dim=1) / denom
 
@@ -368,15 +424,25 @@ class RicochetNet(nn.Module):
         for blk in self.trunk_blocks:
             h = blk(h, h0)
         h = rms_norm(h)
+        if self.num_act_q > 0 and aq_out is not None:
+            h_mv = rms_norm(h + self.act_q_move_proj(aq_out[:, 0, :]))
+            h_am = rms_norm(h + self.act_q_aim_proj(aq_out[:, 1, :]))
+            h_vl = rms_norm(h + self.act_q_val_proj(aq_out[:, 2, :])) if self.act_q_val_proj is not None else h
+        else:
+            h_mv = h
+            h_am = h
+            h_vl = h
+        h_val_in = h_vl.detach() if self.cfg.val_detach else h_vl
+        h_val = F.dropout(h_val_in, p=self.cfg.val_dropout, training=self.training) if self.cfg.val_dropout > 0.0 else h_val_in
 
         # 5. Softcapped Actor + Critic heads
-        move_logits = self._softcap(self.move_head(h))
-        aim_bin_logits = self._softcap(self.aim_bin_head(h))
-        aim_delta_means = torch.tanh(self.aim_delta_head(h))
-        fire_logits = self._softcap(self.fire_head(h))
-        ult_logits = self._softcap(self.ult_head(h))
+        move_logits = self._softcap(self.move_head(h_mv))
+        aim_bin_logits = self._softcap(self.aim_bin_head(h_am))
+        aim_delta_means = torch.tanh(self.aim_delta_head(h_am))
+        fire_logits = self._softcap(self.fire_head(h_am))
+        ult_logits = self._softcap(self.ult_head(h_mv))
         mastery_logits = self._softcap(self.mastery_head(h))
-        value = self.value_head(h)
+        value = self.value_head(h_val)
         return move_logits, aim_bin_logits, aim_delta_means, fire_logits, ult_logits, mastery_logits, value
 
     def forward_flat(self, obs_flat: torch.Tensor):

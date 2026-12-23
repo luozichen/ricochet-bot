@@ -141,13 +141,9 @@ Paused `ppo_v2_large` to systematically crush pretraining `val_loss` on the exac
     - **`v4_b4_02` (`9.87M`, Active-32 + Zero-Init `[MOVE_Q, AIM_Q]` + `val_detach`)**: **`2.2775` (#1 ALL-TIME SOTA!)**, **`PolLoss 1.8024`**, **`Move 53.5%`, `Bin 92.3%`, `Ang 1.36°`, `PR 35.4`, `42s/ep`** (`-0.2405` ValLoss & `-0.2691` PolLoss vs `600s` Batch 2 control `v4_b2_01`!).
     - **`v4_b4_03` (`5.98M`, `3L d=256` + `2L 384` trunk + Zero-Init `[MOVE_Q, AIM_Q]` + `val_detach`)**: **`2.2863`**, **`PolLoss 1.8089`**, **`28.9s/ep` (`6.2×` faster than `v4_001`)**, **`#1 Bin 92.6%`, `#1 Ang 1.34°`, `Fire 98.2%`** with 40% fewer params.
     - **Dropped**: `v4_b4_05` (`6×6` spatial tokens, `2.3232`, `PR 21.3`); `v4_b4_04` (`6L d=256`, `2.3043`, slower at `56s/ep`).
-- **Next Objectives (Batch 5 Final Arch Polish → v4 Recursive Pretrain & RL)**:
-  1. **Run `RicochetBench v4` Batch 5 (`600s` each, ALL `compile + SDPA + prefetch`, GPU 1)**:
-     - `v4_b5_01`: Sleek-Trunk `4L d=256` U-Net + `2L 384` trunk (`~6.9M` sweet spot between `b4_02` & `b4_03`).
-     - `v4_b5_02`: 4 Specialized Policy Queries `[MOVE_Q, AIM_Q, FIRE_Q, ULT_Q]` (`53` toks, zero-init) on `v4_b4_02`.
-     - `v4_b5_03`: `bs=1024 + mLR=0.02` on `v4_b4_02` (steps vs epochs with `val_detach`).
-     - `v4_b5_04`: Faster EMA (`0.995`) + `mLR=0.04` + `mWD=0.003` on `v4_b4_02` (`bs=2048`).
-     - `v4_b5_05`: Wide `4L d=320` Transformer (`10` heads) + sleek `2L 384` trunk (`~9.8M`, shifting params from MLP trunk → Transformer width).
-     - `v4_b5_06`: Zero-Init Scalar FiLM Conditioning (`s_feat → (gamma, beta)`) on all 51 tokens of `v4_b4_02`.
+  - **Completed `RicochetBench v4` Batch 5 — Final Arch & Hparam Polish (`v4_b5_01`–`v4_b5_06`, `600.0s` each, GPU 1, 2026-12-23)**:
+    - **`v4_b5_06` (`10.00M`, `v4_b4_02` + Zero-Init Scalar FiLM `s_feat → γ, β` on all 51 toks)**: **`2.2444` (#1 ALL-TIME SOTA — PROMOTED AS `RicochetNet v4_large`!)** — `-0.0331` ValLoss / `-0.0351` PolLoss (`1.7673`) over `v4_b4_02` for just `+131k` params and `+1s/ep` (`43s/ep`), setting all-time records across every head (`Move 53.6%`, `Bin 92.7%`, `Ang 1.35°`, `Fire 98.3%`, `PR 30.3`).
+    - Confirmed `bs=2048 + mLR=0.03 + ema=0.998 + mWD=0.01` decisively beats `bs=1024/mLR=0.02` (`2.3280`) and `ema=0.995/mLR=0.04` (`2.3171`), and 2 queries `[MOVE_Q, AIM_Q]` beat 4 queries (`2.3006`).
+    - **Promoted `v4_b5_06` → `RicochetNet v4_large` (`10.00M`)** in `rl/models/net.py` and launched Stage 1 `v2.2.0` Recursive Expert Iteration (`bc_v220_ppov3_wins.bin` + `bc_v220_gen34_6k.bin` → `bc_v4_large`) on GPU 1!
   2. Promote the winning v4 architecture into `rl/models/net.py` + `rl/eval/export_js.py`, collect **`~1M` winning `ppo_v3_large/best.pt` frames under `v2.2.0`** (`bc_v220_ppov3_wins.bin`), and pretrain on the full `~2.7M`-frame recursive `v2.2.0` mix.
   3. Launch Stage 2 `v2.2.0` RL (`ppo_v4`) on our verified bit-exact `v2.2.0` C++ OpenMP engine (with small permanent KL + diverse-league anchor to prevent late-RL drift!).

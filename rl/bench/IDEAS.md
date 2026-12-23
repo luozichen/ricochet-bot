@@ -79,15 +79,15 @@ Structured backlog (NeonBench + Parameter Golf style) for systematically droppin
 | `v4_b4_04` | Deeper `6L d=256` U-Net + `2L 384` trunk (`8.14M`, `56s/ep`) | Strong (`2.3043`, Move `53.5%`, slower than `4L`) |
 | `v4_b4_05` | `v4_b4_02` + High-Res `6×6` Spatial Tokens (`71` toks, `54s/ep`) | **DROPPED (`2.3232`, `PR 21.3`)** |
 
-### v4 Batch 5 — Final Architecture & Hparam Polish (`600s` each, ALL `compile + SDPA + prefetch`, GPU 1)
+### v4 Batch 5 — Final Architecture & Hparam Polish (`600s` each, COMPLETED ✅)
 | ID | Idea | Status |
 |---|---|---|
-| `v4_b5_01` | Sleek-Trunk `4L d=256` U-Net + `2L 384` trunk (`~6.9M` sweet spot between `b4_02` & `b4_03`) | Ready to build |
-| `v4_b5_02` | 4 Specialized Policy Queries `[MOVE_Q, AIM_Q, FIRE_Q, ULT_Q]` (`53` toks, zero-init) on `v4_b4_02` | Ready to build |
-| `v4_b5_03` | `bs=1024 + mLR=0.02` on `v4_b4_02` (steps vs epochs with `val_detach`) | Ready to build |
-| `v4_b5_04` | Faster EMA (`0.995`) + `mLR=0.04` + `mWD=0.003` on `v4_b4_02` (`bs=2048`) | Ready to build |
-| `v4_b5_05` | Wide `4L d=320` Transformer (`10` heads) + sleek `2L 384` trunk (`~9.8M`, param-matched MLP→Attn shift) | Ready to build |
-| `v4_b5_06` | Zero-Init Scalar FiLM Conditioning (`s_feat → (gamma, beta)`) on all 51 tokens of `v4_b4_02` | Ready to build |
+| `v4_b5_01` | Sleek-Trunk `4L d=256` U-Net + `2L 384` trunk (`6.70M`, `39s/ep`) | `#1 Move 53.8%` (`2.2909`, slightly behind `4L 512`) |
+| `v4_b5_02` | 4 Policy Queries `[MOVE_Q, AIM_Q, FIRE_Q, ULT_Q]` (`53` toks, `44s/ep`) | **DROPPED (`2.3006`)** |
+| `v4_b5_03` | `bs=1024 + mLR=0.02` on `v4_b4_02` (`68s/ep`) | **DROPPED (`2.3280`; `bs=2048 + mLR=0.03` dominates)** |
+| `v4_b5_04` | Faster EMA (`0.995`) + `mLR=0.04` + `mWD=0.003` on `v4_b4_02` (`42s/ep`) | **DROPPED (`2.3171`)** |
+| `v4_b5_05` | Wide `4L d=320` (`10H`) U-Net + sleek `2L 384` trunk (`8.52M`, `48s/ep`) | Slightly behind `b4_02` (`2.2869`) |
+| **`v4_b5_06`** | **`v4_b4_02` + Zero-Init Scalar FiLM (`s_feat → γ, β` on 51 toks, `10.00M`, `43s/ep`)** | **PROMOTED AS `RicochetNet v4_large` (`2.2444`, Pol `1.7673`, Move `53.6%`, Bin `92.7%`, Ang `1.35°`, Fire `98.3%`!)** |
 
 ### Phase 2 Backlog (After v4 Arch Freeze)
 | ID | Idea | Source / Inspiration | Status |
