@@ -105,4 +105,32 @@ Metric: **Canonical Hard Validation Loss** (lower is better) + per-head accuraci
 1. **Pure scaling (`9.6M → 16.6M → 27.8M`) saturates at `9.6M`**: `v4_002` (`-0.004`, 1.6× slower) and `v4_003` (`+0.010`, 1.9× slower) show `9.6M` is compute-optimal on 6k games.
 2. **`D2`-Invariant 2D Geometric Attention Bias (`v4_005`) is a clean architectural win**: For just **+346 params** and `+2.7%` runtime, it beat `v4_002` at **every epoch (Ep 2–6)**, set the #1 `ValLoss` (`2.4640`), was the **only** model to keep `ValMSE < 1.0` (`0.990` vs `1.039`), and raised trunk `PR` (`32.6 → 35.3`).
 3. **V-Residual + Cross-Attn Pool (`v4_004`) & Sparse Top-2 MoE (`v4_006`) dropped**: Both regressed `+0.024–0.027` vs `v4_002`.
-4. **Clear Next Move**: Port `geo_bias` (and test per-layer + `1/(0.1+dist)` close-range kernel) down to our fast **`9.60M`** Pareto winner → collect **`~1M` winning `ppo_v3` frames under `v2.2.0`** → recursive **`bc_v4`** pretraining → Stage 2 **`ppo_v4`** RL on our verified bit-exact `v2.2.0` C++ engine!
+4. **Clear Next Move**: Switch to strict fixed-wall-clock benchmarking (`600s` pure training time per model) to maximize ValLoss drop over time.
+
+---
+
+## RicochetBench v4 Batch 2 — Fixed Wall-Clock Time (`600.0s` / model) Speed & Architecture Suite (`v2.2.0`, `bc_v220_gen34_6k.bin`, GPU 1, NS5 Muon + `D2` + EMA `0.998`)
+
+All 6 runs stopped at **exact `600.0s` pure training time** (excluding validation overhead), so faster architectures automatically took more steps and epochs. `Policy Loss = ValLoss − 0.5 × ValMSE` isolates action imitation from game-outcome memorization.
+
+| ID | Description | Params | Tokens | Sched | Sec/Ep | Steps @ 600s | **ValLoss** | **Policy Loss** | Move% | Bin% | Ang° | Fire% | ValMSE | PR | Verdict |
+|---|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **`v4_b2_04`** 🏆 | **Active-32 Token Pruned (`9.61M`) + GeoBias v2** | `9.61M` | **49** | WSD | **`137s`** | `7,150` | **`2.4964`** | **`2.0278`** | `50.4%` | **`90.6%`** | **`1.57°`** | **`97.8%`** | `0.937` | `27.9` | **#1 WINNER (`-0.0216` vs ctrl, `-0.0378` vs `b2_02`, `1.36×` faster FOR FREE!)** |
+| `v4_b2_01` | Control (`v4_001`: `4×4` + Scalar + SwiGLU + Parallel) | `9.60M` | 65 | Cosine | `178s` | `5,431` | `2.5180` | `2.0715` | `50.0%` | `90.2%` | `1.61°` | `97.7%` | `0.893` | `38.6` | Control (`600s` baseline) |
+| `v4_b2_06` | **Wide-Shallow Turbo** (`2L d=320`, `2L 384` trunk, `mLR=0.03`) | **`5.71M`** | **49** | WSD | **`96s`** | **`10,197`** | `2.5249` | `2.0361` | `50.6%` | `90.4%` | `1.59°` | **`97.8%`** | `0.978` | `28.0` | **SPEED GEM (`1.85×` faster, beats ctrl on all policy heads; hurt only by `ValMSE` overfit)** |
+| `v4_b2_03` | Turbo Compact (`d=192 4L`, `trunk=384×3`, `cnn=32`) + GeoBias v2 | **`5.11M`** | 65 | WSD | `144s` | `6,816` | `2.5298` | `2.0685` | `50.2%` | `90.2%` | `1.62°` | `97.7%` | `0.923` | `30.9` | Neutral (`Active-32` beats width shrinking at same speed) |
+| `v4_b2_02` | `9.61M` `v4_001` + Per-Layer GeoBias v2 (`\|Δx\|,\|Δy\|,d,1/(0.1+d)`) | `9.61M` | 65 | WSD | `187s` | `5,258` | `2.5342` | `2.0888` | `49.8%` | `90.2%` | `1.62°` | `97.7%` | **`0.891`** | `27.9` | **DROP WSD & GeoBias v2** (`+0.0162` worse than Cosine ctrl, `-10.7` PR, `+9s/ep`) |
+| `v4_b2_05` | **Action-Query Transformer** (`[MOVE_Q,AIM_Q,VAL_Q]`, `2L 384` trunk) | `6.49M` | **52** | WSD | `141s` | `6,968` | `2.5441` | `2.0359` | **`51.0%`** | `90.4%` | `1.58°` | `97.7%` | `1.016` | `13.3` | **KEEP POLICY QUERIES (`#1 Move 51.0%`, `l_move=1.4347`), DROP `VAL_Q`!** |
+
+### RicochetBench v4 Batch 2 Key Diagnostics
+1. **Active-32 Token Pruning (`65 → 49` tokens) is an unconditional free win**: Comparing `v4_b2_04` vs `v4_b2_02` (identical `9.61M` params, identical WSD + GeoBias v2), dropping the 16 mostly-empty entity slots cut epoch time **`187s → 137s` (`1.36×` faster)**, added `+36%` steps, and dropped `ValLoss` by **`-0.0378`** (`2.5342 → 2.4964`).
+2. **Cosine beats WSD + Per-Layer GeoBias v2 at `600s`**: `v4_b2_01` (Cosine, no GeoBias v2) beat `v4_b2_02` by **`-0.0162`** with much higher trunk rank (`PR 38.6` vs `27.9`). Holding peak LR until `t=420s` prevented `EMA=0.998` (~500-step lag) from settling during the 180s tail decay, while `1/(0.1+d)` + per-layer projections added `9s/ep`. Thus **`v4_b2_04` won even while handicapped by WSD + GeoBias v2**.
+3. **Action Queries (`v4_b2_05`) unlocked the best `Move%` (`51.0%`, `l_move=1.4347`) in `600s`** (Ep 1 alone hit `47.0%` vs `45.4%` control!), at `6.49M` params — but its dedicated `VAL_Q` token collapsed `PR` (`13.3`) and overfit `ValMSE` (`1.016`, adding `+0.062` to total `ValLoss`). Dropping `VAL_Q` (keeping `[MOVE_Q, AIM_Q]` only) isolates the clean policy gain.
+4. **Universal `ValMSE` memorization**: Across all 6 models, `ValMSE` bottomed at Ep 1 (`0.790–0.805`) and monotonically climbed (`0.89–1.016`) as faster models did more epochs over the same `6,000` game outcomes. Always track **Policy Loss** alongside total `ValLoss` when ranking fast pretrainers!
+5. **Next Up (`RicochetBench v4` Batch 3, `600s` each on GPU 1)**:
+   - `v4_b3_01`: `Active-32` (`49` toks) + **Cosine** + clean `v4_001` (disentangled winner).
+   - `v4_b3_02`: `Active-32` + **Cosine** + shared `GeoBias v1` (the `v4_005` bias without `1/(0.1+d)`).
+   - `v4_b3_03`: `Active-32` + **Policy-Only Action Queries (`[MOVE_Q, AIM_Q]` only)** + Cosine.
+   - `v4_b3_04`: `Active-32` + Wide-Shallow `3L d=256` + sleek `2L 384` trunk + Cosine (`~6.5M`).
+   - `v4_b3_05`: **`torch.compile` + `F.scaled_dot_product_attention` + async pinned-memory prefetch** on `v4_b3_01` (systems `2×` speedup target).
+   - `v4_b3_06`: `batch_size=2048` + `mLR=0.03` + `torch.compile` on `v4_b3_03`.

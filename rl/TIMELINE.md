@@ -123,7 +123,23 @@ Paused `ppo_v2_large` to systematically crush pretraining `val_loss` on the exac
     - **`v4_001` (`9.60M`, `v3_large` control)**: **`2.4740`** at **`180s/ep`** (**#1 Pareto speed winner**, `1.65×` faster than `16.6M`, `Move 51.2%`, `Bin 90.9%`, `Ang 1.54°`).
     - **Pure scaling flat**: `v4_002` (`16.6M`, `2.4702`) = noise (`-0.004`); `v4_003` (`27.8M`, `2.4843`) overfit earlier (`1.9×` slower).
     - **Dropped**: `v4_004` (V-Residual + 4-Query Cross-Attn Pool, `2.4971`) and `v4_006` (Sparse Top-2 MoE Trunk `29.7M`, `2.4944`).
-- **Next Objectives**:
-  1. Crown the `RicochetBench v4` architecture winner.
-  2. Collect **`~1M` winning `ppo_v3_large/best.pt` frames under `v2.2.0`** (`bc_v220_ppov3_wins.bin`) and pretrain the winning v4 architecture on the full `~2.7M`-frame recursive `v2.2.0` mix.
-  3. Launch Stage 2 `v2.2.0` RL (`ppo_v4`) on our verified bit-exact `v2.2.0` C++ OpenMP engine (with permanent KL/league anchor to prevent late-RL drift!).
+  - **Completed `RicochetBench v4` Batch 2 — Strict Fixed-Wall-Clock (`600.0s` / model) Speed & Architecture Suite (`v4_b2_01`–`v4_b2_06`, GPU 1, 2026-12-23)**:
+    - Switched primary ranking metric to **lowest `ValLoss` over wall-clock time** (`--max-seconds 600` pure training time, excluding validation) and added Warmup-Stable-Decay (`WSD`) LR schedule support to `rl/bench/run_ablation.py`.
+    - **`v4_b2_04` (`9.61M`, Active-32 Token Pruned `49` toks vs `65` + GeoBias v2 + WSD)**: **`2.4964` (#1 Winner at `600s`!)** — cutting the 16 zero-padded entity slots sped up epoch time **`187s → 137s` (`1.36×` faster FOR FREE)**, delivered `7,150` steps (vs `5,431` control), and beat the `v4_b2_01` Cosine control (`2.5180`) by **`-0.0216`** (`-0.0378` vs unpruned `v4_b2_02` `2.5342`) on every single policy metric (`Move 50.4%`, `Bin 90.6%`, `Ang 1.57°`, `Fire 97.8%`).
+    - **Cosine beat WSD + GeoBias v2 under `600s`**: `v4_b2_01` (`2.5180`, `PR=38.6`) beat `v4_b2_02` (`2.5342`, `PR=27.9`, `+9s/ep`) — `EMA=0.998` (~500-step lag) couldn't settle during WSD's short 180s tail decay, and per-layer `1/(0.1+d)` GeoBias v2 hurt `PR`. That means `v4_b2_04` won even while handicapped by WSD + GeoBias v2!
+    - **Action-Query Transformer (`v4_b2_05`, `6.49M`, `[MOVE_Q, AIM_Q, VAL_Q]`)**: Hit **`#1 Move Accuracy 51.0%`** (`l_move=1.4347`, `Policy Loss 2.0359`, Ep 1 `47.0%` vs `45.4%`), matching 6-epoch 1,080s `v4_001` in just `600s` — only penalized on total `ValLoss` (`2.5441`) because its dedicated `VAL_Q` token overfit `ValMSE` (`1.016`, `PR=13.3`).
+    - **Wide-Shallow Turbo (`v4_b2_06`, `5.71M`, `2L d=320`, `49` toks, `mLR=0.03`)**: Ran **`1.85×` faster (`96s/ep`, `10,197` steps in `600s`)**, beating control on every policy metric (`Move 50.6%`, `Bin 90.4%`, `Ang 1.59°`, `Fire 97.8%`, `Policy Loss 2.0361`), held back only by `ValMSE` overfitting (`0.978`) after 6.24 epochs.
+    - **Universal `ValMSE` Overfit Discovery**: Across all 6 models, `ValMSE` bottomed at **Ep 1 (`0.790–0.805`)** and rose monotonically (`0.89 → 1.016`) as models memorized the `6,000` distinct game outcomes — penalizing faster architectures on total `ValLoss` even when their policy loss is much lower.
+- **Current Environment & Handoff State (2026-12-23)**:
+  - **Server `gpu-server`**: GPU 1 is idle (no Ricochet jobs running); **Runs pinned to GPU 1 (`CUDA_VISIBLE_DEVICES=1`)**; venv at `~/venvs/ricochet-rl/bin/python3`.
+  - **Ready Artifacts on `gpu-server`**: `rl/data/bc_v220_gen34_6k.bin` (`51.14 GB`, `1,761,610` `v2.2.0` frames), compiled bit-exact `v2.2.0` `rl/cpp/libricochet_vec.so`, and preserved `rl/runs/ppo_v3_large/best.pt` (`+182 Elo` vs `gen34`/`bot2.js` on old rules).
+- **Next Objectives (Ready for Batch 3 → v4 Recursive Pretrain & RL)**:
+  1. **Run `RicochetBench v4` Batch 3 (`600s` each, GPU 1)** stacking Batch 2 winners + systems speedups:
+     - `v4_b3_01`: `Active-32` (`49` toks) + **Cosine** + clean `v4_001` (disentangled winner, no WSD / no GeoBias v2).
+     - `v4_b3_02`: `Active-32` + **Cosine** + shared `GeoBias v1` (the `v4_005` bias that raised `PR` & lowered `ValMSE`).
+     - `v4_b3_03`: `Active-32` + **Policy-Only Action Queries (`[MOVE_Q, AIM_Q]` only, shared regularized `value_head`)** + Cosine.
+     - `v4_b3_04`: `Active-32` + Wide-Shallow `3L d=256` + sleek `2L 384` trunk + Cosine (`~6.5M` Pareto sweet spot).
+     - `v4_b3_05`: **`torch.compile` + `F.scaled_dot_product_attention` + async pinned-memory prefetch** on `v4_b3_01` (targeting `2×` systems speedup: `125s → ~50–70s/ep` for both pretraining & PPO).
+     - `v4_b3_06`: `batch_size=2048` + `mLR=0.03` + `torch.compile` on `v4_b3_03`.
+  2. Promote the winning v4 architecture into `rl/models/net.py` + `rl/eval/export_js.py`, collect **`~1M` winning `ppo_v3_large/best.pt` frames under `v2.2.0`** (`bc_v220_ppov3_wins.bin`), and pretrain on the full `~2.7M`-frame recursive `v2.2.0` mix.
+  3. Launch Stage 2 `v2.2.0` RL (`ppo_v4`) on our verified bit-exact `v2.2.0` C++ OpenMP engine (with small permanent KL + diverse-league anchor to prevent late-RL drift!).
