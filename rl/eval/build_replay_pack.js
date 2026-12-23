@@ -202,8 +202,8 @@ function renderList() {
     const gm = PACK.games[i];
     const div = document.createElement("div");
     div.className = "gitem" + (i === curGameIdx ? " active" : "");
-    const seatStr = gm.nnSeat === 0 ? "Cyan" : "Coral";
-    const hpStr = gm.finalHp[0] + "-" + gm.finalHp[1];
+    const seatStr = gm.nnSeat === 0 ? "Spawn A" : "Spawn B";
+    const hpStr = gm.finalHp[gm.nnSeat] + "-" + gm.finalHp[1 - gm.nnSeat];
     div.innerHTML =
       "<span>#" + String(gm.id).padStart(3, "0") + " · s" + gm.seed + " (" + seatStr + ") · " + gm.duration.toFixed(1) + "s</span>" +
       '<span class="badge ' + gm.outcome + '">' + gm.winnerName + " (" + hpStr + ")</span>";
@@ -254,14 +254,20 @@ function loadGame(index, autoPlay = true) {
     if (done) break;
   }
 
+  // Keep NN always Cyan (#51e6ba) and Opp always Coral (#ff7968) regardless of spawn seat!
+  if (typeof teams !== "undefined") {
+    teams[0] = gm.nnSeat === 0 ? "#51e6ba" : "#ff7968";
+    teams[1] = gm.nnSeat === 0 ? "#ff7968" : "#51e6ba";
+  }
+
   idxFrame = 0;
   acc = 0;
   endHold = 0;
   playing = autoPlay;
   updatePlayBtn();
   seek.max = Math.max(0, frames.length - 1);
-  document.getElementById("na").textContent = "Cyan: " + gm.names[0];
-  document.getElementById("nb").textContent = "Coral: " + gm.names[1];
+  document.getElementById("na").textContent = "Cyan: " + PACK.nnName + " (" + (gm.nnSeat === 0 ? "Spawn A" : "Spawn B") + ")";
+  document.getElementById("nb").textContent = "Coral: " + PACK.oppName + " (" + (gm.nnSeat === 0 ? "Spawn B" : "Spawn A") + ")";
   document.getElementById("info").textContent = "Game #" + gm.id + " · Seed " + gm.seed + " · " + gm.winnerName + " WINS";
   renderList();
   renderFrame();
@@ -317,8 +323,10 @@ function renderFrame(now = performance.now()) {
     (esc > 0 ? "Escalation x" + (f.dmgScale || 1).toFixed(2) + " · " : "") +
     "Frame " + idxFrame + "/" + (frames.length - 1);
 
-  ["a", "b"].forEach((k, i) => {
-    const o = f.p[i];
+  const gm = PACK.games[curGameIdx];
+  const cardSeats = [gm.nnSeat, 1 - gm.nnSeat];
+  ["a", "b"].forEach((k, ci) => {
+    const o = f.p[cardSeats[ci]];
     const maxHp = (typeof RULES !== "undefined" && RULES.hp) ? RULES.hp : 200;
     document.getElementById("h" + k).textContent = Math.ceil(o.hp) + (o.shieldHp > 0 ? " +" + Math.ceil(o.shieldHp) : "");
     document.getElementById("b" + k).style.width = Math.max(0, Math.min(100, (o.hp / maxHp) * 100)) + "%";
