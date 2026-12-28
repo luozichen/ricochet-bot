@@ -1,3 +1,3 @@
 [submodule "vendor/ricochet-arena"]
 	path = vendor/ricochet-arena
-	url = git@github.com:judy167/ricochet-arena.git
+	url = https://github.com/judy167/ricochet-arena.git
